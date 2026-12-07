@@ -28,48 +28,57 @@ import SwiftUI
 /// Obtain a ``ThemeProxy`` via the ``ThemeReader`` property wrapper. The proxy
 /// resolves aliases to their concrete values and adapts to color scheme,
 /// layout direction, and Dynamic Type size automatically.
-public struct ThemeProxy: DynamicProperty {
+nonisolated public struct ThemeProxy: DynamicProperty {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.theme) private var theme
-    @Environment(\.themeModeResolver) private var modeResolver
+    @Environment(\.themeModeTable) private var modeTable
     @Environment(\.themeExtensions) private var themeExtensions
     @Environment(\.themeFontRegistration) private var fontRegistration
 
     private var snapshot: Snapshot?
 
-    private struct Snapshot {
+    nonisolated struct Snapshot: Sendable {
         let theme: RawTheme
         let modes: ThemeModes
         let cacheScope: ThemeCacheScope
+
+        init(
+            theme: RawTheme,
+            modeTable: ThemeModeTable,
+            context: ThemeModeContext,
+            extensions: ThemeExtensionRegistrations,
+            fontRegistration: ThemeFontRegistrationContext
+        ) {
+            self.theme = theme
+            modes = modeTable.modes(for: context)
+            cacheScope = ThemeCacheScope(
+                themeInstanceID: theme.instanceID,
+                overrideHash: theme.overrideHash,
+                resolverID: modeTable.resolverID,
+                context: context
+            )
+            ThemeDiagnostics.validate(
+                theme,
+                modes: modes,
+                extensions: extensions.values,
+                validatesFontAvailability: !fontRegistration.isPending
+            )
+        }
     }
 
     private func makeSnapshot() -> Snapshot {
-        let modes = modeResolver.modes(
-            for: ThemeModeContext(
-                colorScheme: colorScheme,
-                layoutDirection: layoutDirection,
-                horizontalSizeClass: horizontalSizeClass
-            )
-        )
-        ThemeDiagnostics.validate(
-            theme,
-            modes: modes,
-            extensions: themeExtensions.values,
-            validatesFontAvailability: !fontRegistration.isPending
-        )
-        return Snapshot(
+        Snapshot(
             theme: theme,
-            modes: modes,
-            cacheScope: ThemeCacheScope(
-                themeInstanceID: theme.instanceID,
-                overrideHash: theme.overrideHash,
-                modeResolver: modeResolver,
+            modeTable: modeTable,
+            context: ThemeModeContext(
                 colorScheme: colorScheme,
                 layoutDirection: layoutDirection,
                 horizontalSizeClass: horizontalSizeClass
-            )
+            ),
+            extensions: themeExtensions,
+            fontRegistration: fontRegistration
         )
     }
 
@@ -80,6 +89,10 @@ public struct ThemeProxy: DynamicProperty {
     /// You do not initialise this entity directly. Use ``ThemeReader`` to acquire an instance instead.
     public init() {}
 
+    init(snapshot: Snapshot) {
+        self.snapshot = snapshot
+    }
+
     /// Captures one coherent environment snapshot for the upcoming body evaluation.
     /// SwiftUI calls this after updating the nested environment properties.
     public mutating func update() {
@@ -87,7 +100,7 @@ public struct ThemeProxy: DynamicProperty {
     }
 }
 
-public extension ThemeProxy {
+nonisolated public extension ThemeProxy {
     /// Resolves one consumer-defined token alias to its selected mode payload.
     ///
     /// The active ``ThemeModeResolving`` implementation selects the mode name
@@ -122,10 +135,11 @@ public extension ThemeProxy {
         }
 
         do {
-            guard let token = try ThemeExtensionTokenCache.tokens(
+            guard let token = try ThemeExtensionTokenCache.token(
+                alias.rawValue,
                 for: Scope.Family.self,
                 in: snapshot.theme
-            )?[alias.rawValue] else {
+            ) else {
                 ThemeDiagnostics.resolutionFailure(
                     kind: Scope.Family.key,
                     alias: alias.rawValue,
@@ -377,7 +391,7 @@ public extension ThemeProxy {
         cacheKey: ThemeTokenCacheKey
     ) -> Color {
 #if os(watchOS)
-        let result = Color(uiColor: colorScheme == .dark ? dark : light)
+        let result = Color(uiColor: cacheKey.scope.context.colorScheme == .dark ? dark : light)
 #elseif canImport(UIKit)
         let uiColor = UIColor { @Sendable trait in // @Sendable prevents a crash in SwiftUI.AsyncRenderer.
             switch trait.userInterfaceStyle {

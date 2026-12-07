@@ -26,7 +26,7 @@ import SwiftUI
 #if canImport(UIKit)
 public extension UIColor {
     /// Creates a UIKit color from six RGB hexadecimal digits, with an optional leading `#`.
-    convenience init?(hex: String) {
+    nonisolated convenience init?(hex: String) {
         guard let digits = themeHexDigits(hex, count: 6),
               let rgb = UInt64(digits, radix: 16)
         else { return nil }
@@ -42,7 +42,7 @@ public extension UIColor {
 #elseif canImport(AppKit)
 public extension NSColor {
     /// Creates an AppKit color from six RGB hexadecimal digits, with an optional leading `#`.
-    convenience init?(hex: String) {
+    nonisolated convenience init?(hex: String) {
         guard let digits = themeHexDigits(hex, count: 6),
               let rgb = UInt64(digits, radix: 16)
         else { return nil }

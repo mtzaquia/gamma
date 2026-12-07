@@ -31,8 +31,8 @@ import UIKit
 
 @Suite("Theme reader lifecycle")
 struct ThemeReaderLifecycleTests {
-    @Test("One environment snapshot resolves every token in a body evaluation")
-    func resolvesOncePerBodyEvaluation() async throws {
+    @Test("One mode table supplies all token resolutions without reevaluating the resolver")
+    func resolvesFromOnePrecomputedTable() async throws {
         let counter = ResolutionCounter()
         let model = try LifecycleModel(themeJSON: Self.themeJSON(compactUnit: 12))
         var observations: [LifecycleObservation] = []
@@ -43,7 +43,7 @@ struct ThemeReaderLifecycleTests {
 
         await render(window)
 
-        #expect(observations.first?.resolverInvocation == 1)
+        #expect(observations.first?.resolverInvocation == 12)
         #expect(observations.first?.unit == 12)
         #expect(observations.first?.fontName == "Helvetica")
         window.isHidden = true
@@ -323,8 +323,7 @@ private struct LifecycleHost: View {
 
     var body: some View {
         LifecycleProbe(counter: resolver.counter, onResolve: onResolve)
-            .environment(\.theme, model.theme)
-            .environment(\.themeModeResolver, AnyThemeModeResolver(resolver))
+            .theme(model.theme, modeResolver: resolver)
             .environment(\.layoutDirection, model.layoutDirection)
             .environment(\.horizontalSizeClass, model.horizontalSizeClass)
             .environment(\.dynamicTypeSize, model.dynamicTypeSize)

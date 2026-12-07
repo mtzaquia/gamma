@@ -30,7 +30,7 @@ import SwiftUI
 /// // theme.font(.typographyBody)
 /// ```
 @propertyWrapper
-public struct ThemeReader: DynamicProperty {
+nonisolated public struct ThemeReader: DynamicProperty {
     /// The token reader for the current environment snapshot.
     public var wrappedValue: ThemeProxy
 

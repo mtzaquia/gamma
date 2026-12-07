@@ -20,11 +20,12 @@
 //  SOFTWARE.
 //
 
-#if canImport(UIKit)
 import Foundation
 import SwiftUI
 import Testing
+#if canImport(UIKit)
 import UIKit
+#endif
 @testable import Gamma
 
 @Suite("Theme extensions")
@@ -98,6 +99,7 @@ struct ThemeExtensionTests {
         })
     }
 
+#if canImport(UIKit)
     @Test("ThemeProxy returns the resolver-selected concrete mode type")
     func proxyReturnsSelectedConcreteMode() async throws {
         let rawTheme = try decode(Self.themeJSON)
@@ -125,6 +127,8 @@ struct ThemeExtensionTests {
         #expect(installedExtensionCount == 1)
         window.isHidden = true
     }
+
+#endif
 
     @Test("Registered extensions validate the resolver-selected mode")
     func registeredExtensionModeIsValidated() throws {
@@ -177,7 +181,7 @@ struct ThemeExtensionTests {
         #expect(gradients != units)
     }
 
-    @Test("Extension overrides replace modes and invalidate decoded-token caches")
+    @Test("Extension overrides replace modes and invalidate cached token data")
     func extensionOverridesReplaceModes() throws {
         var theme = try decode(Self.themeJSON)
         let original = try ThemeExtensionTokenCache.tokens(
@@ -202,6 +206,33 @@ struct ThemeExtensionTests {
             in: theme
         )
         #expect(replaced?["brand/hero"]?.modes["light"]?.stops == ["brand/start", "brand/end"])
+    }
+
+    @Test("Reference payloads resolved off main are owned by each caller")
+    func referencePayloadsAreNotShared() async throws {
+        let theme = try decode(Self.themeJSON)
+        let table = ThemeModeResolution().table(for: TestExtensionModeResolver())
+        try await Task.detached {
+            let snapshot = ThemeProxy.Snapshot(
+                theme: theme,
+                modeTable: table,
+                context: ThemeModeContext(
+                    colorScheme: .light,
+                    layoutDirection: .leftToRight,
+                    horizontalSizeClass: nil
+                ),
+                extensions: ThemeExtensionRegistrations([ThemeExtensionRegistration(ReferenceGradients.self)]),
+                fontRegistration: .ready
+            )
+            let proxy = ThemeProxy(snapshot: snapshot)
+            let alias = Theme.Alias<ReferenceGradients>(rawValue: "brand/hero")
+
+            let first = try #require(proxy.resolve(alias))
+            first.stops.removeAll()
+
+            let second = try #require(proxy.resolve(alias))
+            #expect(second.stops == ["color/start", "color/end"])
+        }.value
     }
 
     private func decode(_ json: String) throws -> RawTheme {
@@ -294,6 +325,7 @@ public extension Theme.Alias where Scope == Theme.TestGradients.BrandGroup {
     static var brandHero: Self { Self(rawValue: "brand/hero") }
 }
 
+#if canImport(UIKit)
 private struct ExtensionProbe: View {
     @ThemeReader private var theme
     @Environment(\.themeExtensions) private var themeExtensions
@@ -306,6 +338,8 @@ private struct ExtensionProbe: View {
     }
 }
 
+#endif
+
 private struct TestExtensionModeResolver: ThemeModeResolving {
     func modes(for context: ThemeModeContext) -> ThemeModes {
         ThemeModes(
@@ -317,8 +351,22 @@ private struct TestExtensionModeResolver: ThemeModeResolving {
                     Theme.TestGradients.self,
                     mode: context.colorScheme == .dark ? "dark" : "light"
                 ),
+                ThemeModeAssignment(ReferenceGradients.self, mode: "light"),
             ]
         )
     }
 }
-#endif
+nonisolated private enum ReferenceGradients: ThemeExtension {
+    typealias Token = ReferenceGradientToken
+    static let key = "gradients"
+}
+
+nonisolated private struct ReferenceGradientToken: ThemeExtensionToken {
+    nonisolated final class Mode: Decodable {
+        var stops: [String]
+    }
+
+    let name: String
+    let group: String
+    let modes: [String: Mode]
+}

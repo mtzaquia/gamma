@@ -26,7 +26,7 @@ import os
 
 package typealias ThemeValidationIssue = GammaSchema.ThemeValidationIssue
 
-extension RawTheme {
+nonisolated extension RawTheme {
     func validationIssues(
         modes: ThemeModes? = nil,
         extensions: [ThemeExtensionRegistration] = [],
@@ -119,7 +119,7 @@ extension RawTheme {
 
 }
 
-enum ThemeDiagnostics {
+nonisolated enum ThemeDiagnostics {
     private nonisolated static let reportedKeys = OSAllocatedUnfairLock(initialState: Set<String>())
 
     static func validate(
@@ -256,7 +256,7 @@ enum ThemeDiagnostics {
     }
 }
 
-private extension Array where Element == ThemeValidationIssue {
+nonisolated private extension Array where Element == ThemeValidationIssue {
     func sortedForDiagnostics() -> Self {
         sorted {
             if $0.path == $1.path {
@@ -272,7 +272,7 @@ private extension Array where Element == ThemeValidationIssue {
     }
 }
 
-private extension String {
+nonisolated private extension String {
     var inspecting: String {
         "\"\(self)\""
     }

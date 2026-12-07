@@ -21,25 +21,24 @@
 //
 
 import SwiftUI
+import os
 
 /// Identifies one installed theme and resolver context without coupling cache
 /// entries to the mode names returned by that resolver.
-struct ThemeCacheScope: Hashable {
+nonisolated struct ThemeCacheScope: Hashable, Sendable {
     let themeInstanceID: UUID
     let overrideHash: Int
-    let modeResolver: AnyThemeModeResolver
-    let colorScheme: ColorScheme
-    let layoutDirection: LayoutDirection
-    let horizontalSizeClass: UserInterfaceSizeClass?
+    let resolverID: UUID?
+    let context: ThemeModeContext
 }
 
-struct ThemeTokenCacheKey: Hashable {
+nonisolated struct ThemeTokenCacheKey: Hashable, Sendable {
     let scope: ThemeCacheScope
     let alias: String
 }
 
 /// Includes the text style because each style has its own Dynamic Type curve.
-struct ThemeFontCacheKey: Hashable {
+nonisolated struct ThemeFontCacheKey: Hashable, Sendable {
     let fontName: String
     let cascadeFontNames: [String]
     let size: CGFloat
@@ -66,11 +65,27 @@ struct ThemeFontCacheKey: Hashable {
 
 /// A small LRU cache. Token data can be server-driven, so every cache has an
 /// explicit bound instead of retaining every theme and override ever observed.
-final class BoundedCache<Key: Hashable, Value> {
-    let countLimit: Int
+nonisolated final class BoundedCache<Key: Hashable & Sendable, Value: Sendable>: Sendable {
+    private struct State: Sendable {
+        var storage: [Key: Value] = [:]
+        var recency: [Key] = []
 
-    private var storage: [Key: Value] = [:]
-    private var recency: [Key] = []
+        mutating func markRecentlyUsed(_ key: Key) {
+            recency.removeAll { $0 == key }
+            recency.append(key)
+        }
+
+        mutating func insert(_ value: Value, for key: Key, limit: Int) {
+            storage[key] = value
+            markRecentlyUsed(key)
+            if storage.count > limit {
+                storage.removeValue(forKey: recency.removeFirst())
+            }
+        }
+    }
+
+    private let countLimit: Int
+    private let state = OSAllocatedUnfairLock(initialState: State())
 
     init(countLimit: Int) {
         precondition(countLimit > 0)
@@ -83,71 +98,71 @@ final class BoundedCache<Key: Hashable, Value> {
 
     subscript(key: Key) -> Value? {
         get {
-            guard let value = storage[key] else { return nil }
-            markRecentlyUsed(key)
-            return value
+            state.withLock { state in
+                guard let value = state.storage[key] else { return nil }
+                state.markRecentlyUsed(key)
+                return value
+            }
         }
         set {
-            guard let newValue else {
-                storage.removeValue(forKey: key)
-                recency.removeAll { $0 == key }
-                return
+            state.withLock { state in
+                if let newValue {
+                    state.insert(newValue, for: key, limit: countLimit)
+                } else {
+                    state.storage.removeValue(forKey: key)
+                    state.recency.removeAll { $0 == key }
+                }
+            }
+        }
+    }
+
+    /// Makes lookup and creation atomic with respect to cache invalidation.
+    func value(for key: Key, create: @Sendable () -> Value) -> Value {
+        state.withLock { state in
+            if let value = state.storage[key] {
+                state.markRecentlyUsed(key)
+                return value
             }
 
-            storage[key] = newValue
-            markRecentlyUsed(key)
-            evictIfNeeded()
+            let value = create()
+            state.insert(value, for: key, limit: countLimit)
+            return value
         }
     }
 
-    var count: Int { storage.count }
+    var count: Int { state.withLock { $0.storage.count } }
 
-    func removeAll(where shouldRemove: (Key) -> Bool) {
-        let removedKeys = storage.keys.filter(shouldRemove)
-        for key in removedKeys {
-            storage.removeValue(forKey: key)
-        }
-        recency.removeAll { removedKeys.contains($0) }
-    }
-
-    private func markRecentlyUsed(_ key: Key) {
-        recency.removeAll { $0 == key }
-        recency.append(key)
-    }
-
-    private func evictIfNeeded() {
-        while storage.count > countLimit, let oldest = recency.first {
-            recency.removeFirst()
-            storage.removeValue(forKey: oldest)
+    func removeAll(where shouldRemove: @Sendable (Key) -> Bool) {
+        state.withLock { state in
+            state.recency.removeAll { key in
+                guard shouldRemove(key) else { return false }
+                state.storage.removeValue(forKey: key)
+                return true
+            }
         }
     }
 }
 
-enum ThemeProxyCache {
+nonisolated enum ThemeProxyCache {
     static let colorCache = BoundedCache<ThemeTokenCacheKey, Color>(countLimit: 256)
     static let fontCache = BoundedCache<ThemeTokenCacheKey, ThemeFont>(countLimit: 256)
     static let unitCache = BoundedCache<ThemeTokenCacheKey, CGFloat>(countLimit: 512)
 #if canImport(UIKit)
     static let uiFontCache = BoundedCache<ThemeFontCacheKey, UIFont>(countLimit: 256)
-#elseif canImport(AppKit)
-    static let nsFontCache = BoundedCache<ThemeFontCacheKey, NSFont>(countLimit: 256)
 #endif
     static let swiftUIFontCache = BoundedCache<ThemeFontCacheKey, Font>(countLimit: 256)
 
     static func invalidateFonts(named postScriptNames: Set<String>) {
         guard !postScriptNames.isEmpty else { return }
 
-        let usesInvalidatedFont: (ThemeFontCacheKey) -> Bool = { key in
+        let usesInvalidatedFont: @Sendable (ThemeFontCacheKey) -> Bool = { key in
             postScriptNames.contains(key.fontName)
                 || !postScriptNames.isDisjoint(with: key.cascadeFontNames)
         }
 
 #if canImport(UIKit)
         uiFontCache.removeAll(where: usesInvalidatedFont)
-#elseif canImport(AppKit)
-        nsFontCache.removeAll(where: usesInvalidatedFont)
 #endif
         swiftUIFontCache.removeAll(where: usesInvalidatedFont)
     }
-
 }

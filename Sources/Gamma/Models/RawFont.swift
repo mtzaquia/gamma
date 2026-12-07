@@ -25,7 +25,7 @@ import SwiftUI
 
 public typealias RawFont = GammaSchema.RawFont
 
-extension RawFont {
+nonisolated extension RawFont {
     var textStyle: ThemeFontTextStyle {
         switch description {
         case /\bios:largeTitle\b/: return .largeTitle
@@ -43,7 +43,7 @@ extension RawFont {
     }
 }
 
-enum ThemeFontTextStyle: Hashable {
+nonisolated enum ThemeFontTextStyle: Hashable, Sendable {
     case largeTitle
     case title1
     case title2

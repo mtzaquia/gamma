@@ -22,7 +22,7 @@
 
 import SwiftUI
 
-extension Text.Case {
+nonisolated extension Text.Case {
     init?(_ raw: RawFont.Mode.TextCase) {
         switch raw {
         case .upper: self = .uppercase
