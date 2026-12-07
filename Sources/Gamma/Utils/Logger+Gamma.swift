@@ -26,7 +26,7 @@ import os
 /// Global Gamma diagnostic configuration.
 public enum Gamma {
     /// The amount of diagnostic detail emitted by Gamma in debug builds.
-    public enum DebugLogLevel: Equatable, Sendable {
+    nonisolated public enum DebugLogLevel: Equatable, Sendable {
         /// Disables optional debug logs. Validation warnings are still emitted.
         case off
         /// Logs theme installation and override activity.
@@ -49,7 +49,7 @@ nonisolated let gammaLog = Logger(
     category: "Gamma"
 )
 
-enum GammaLogEvent {
+nonisolated enum GammaLogEvent {
     case fontRegistered(fileName: String, postScriptName: String)
     case overridesApplied(themeID: String, colors: Int, fonts: Int, units: Int, extensions: Int)
     case themeValidated(themeID: String, colors: Int, fonts: Int, units: Int)
@@ -76,7 +76,7 @@ enum GammaLogEvent {
     }
 }
 
-extension Logger {
+nonisolated extension Logger {
     func gammaDebug(_ event: @autoclosure () -> GammaLogEvent) {
 #if DEBUG
         let configuredLevel = Gamma.debug
@@ -94,7 +94,7 @@ extension Logger {
     }
 }
 
-private extension Gamma.DebugLogLevel {
+nonisolated private extension Gamma.DebugLogLevel {
     func includes(_ eventLevel: Self) -> Bool {
         switch (self, eventLevel) {
         case (.trace, _), (.normal, .normal), (.off, .off): true

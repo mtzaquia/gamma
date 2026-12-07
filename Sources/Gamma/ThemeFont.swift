@@ -36,7 +36,7 @@ import CoreText
 /// `ThemeFont` carries the font name, size, line height, letter spacing, and
 /// text case for a single design token. Obtain one through ``ThemeReader``:
 /// `theme.font(.typographyBody)`.
-public struct ThemeFont: Hashable {
+nonisolated public struct ThemeFont: Hashable, Sendable {
     private let fontName: String
     private let cascadeFontNames: [String]
     private let baseFontSize: CGFloat
@@ -87,25 +87,15 @@ public struct ThemeFont: Hashable {
             textStyle: textStyle
         )
 
-        if let cached = ThemeProxyCache.swiftUIFontCache[cacheKey] {
-            return cached
-        }
-
+        return ThemeProxyCache.swiftUIFontCache.value(for: cacheKey) {
 #if os(watchOS)
-        let result = Font(watchFont(for: dynamicTypeSize))
+            Font(watchFont(for: dynamicTypeSize))
 #elseif canImport(UIKit)
-        let result = Font(uiFont(
-            for: dynamicTypeSize,
-            registrationRevision: registrationRevision
-        ))
+            Font(uiFont(for: dynamicTypeSize, registrationRevision: registrationRevision))
 #elseif canImport(AppKit)
-        let result = Font(nsFont(
-            for: dynamicTypeSize,
-            registrationRevision: registrationRevision
-        ) as CTFont)
+            Font(nsFont(for: dynamicTypeSize) as CTFont)
 #endif
-        ThemeProxyCache.swiftUIFontCache[cacheKey] = result
-        return result
+        }
     }
 
 #if canImport(UIKit)
@@ -127,58 +117,33 @@ public struct ThemeFont: Hashable {
             textStyle: textStyle
         )
 
-        if let cached = ThemeProxyCache.uiFontCache[cacheKey] {
-            return cached
+        return ThemeProxyCache.uiFontCache.value(for: cacheKey) {
+#if os(watchOS)
+            let pointSize = CTFontGetSize(watchFont(for: dynamicTypeSize))
+            let primary = UIFont(name: fontName, size: pointSize) ?? UIFont.systemFont(ofSize: pointSize)
+            let descriptor = primary.fontDescriptor.addingAttributes([
+                .cascadeList: cascadeFontNames.map { UIFontDescriptor(name: $0, size: pointSize) },
+            ])
+            return UIFont(descriptor: descriptor, size: pointSize)
+#else
+            let traitCollection = UITraitCollection(
+                preferredContentSizeCategory: dynamicTypeSize.uiContentSizeCategory
+            )
+            let descriptor = UIFontDescriptor(name: fontName, size: baseFontSize)
+            let combinedDescriptor = descriptor.addingAttributes([
+                .cascadeList: cascadeFontNames.map {
+                    UIFontDescriptor(name: $0, size: baseFontSize)
+                }.compactMap(\.self)
+            ])
+            let baseFont = UIFont(descriptor: combinedDescriptor, size: baseFontSize)
+            return UIFontMetrics(forTextStyle: textStyle.uiTextStyle)
+                .scaledFont(for: baseFont, compatibleWith: traitCollection)
+#endif
         }
-
-        #if os(watchOS)
-        let pointSize = CTFontGetSize(watchFont(for: dynamicTypeSize))
-        let primary = UIFont(name: fontName, size: pointSize) ?? UIFont.systemFont(ofSize: pointSize)
-        let descriptor = primary.fontDescriptor.addingAttributes([
-            .cascadeList: cascadeFontNames.map { UIFontDescriptor(name: $0, size: pointSize) },
-        ])
-        let result = UIFont(descriptor: descriptor, size: pointSize)
-        #else
-        let traitCollection = UITraitCollection(
-            preferredContentSizeCategory: dynamicTypeSize.uiContentSizeCategory
-        )
-        let descriptor = UIFontDescriptor(name: fontName, size: baseFontSize)
-        let combinedDescriptor = descriptor.addingAttributes([
-            .cascadeList: cascadeFontNames.map {
-                UIFontDescriptor(name: $0, size: baseFontSize)
-            }.compactMap(\.self)
-        ])
-        let baseFont = UIFont(descriptor: combinedDescriptor, size: baseFontSize)
-        let result = UIFontMetrics(forTextStyle: textStyle.uiTextStyle)
-            .scaledFont(for: baseFont, compatibleWith: traitCollection)
-        #endif
-
-        ThemeProxyCache.uiFontCache[cacheKey] = result
-        return result
     }
 #elseif canImport(AppKit)
     /// Returns the `NSFont` scaled to the given Dynamic Type size.
     public func nsFont(for dynamicTypeSize: DynamicTypeSize) -> NSFont {
-        nsFont(for: dynamicTypeSize, registrationRevision: 0)
-    }
-
-    private func nsFont(
-        for dynamicTypeSize: DynamicTypeSize,
-        registrationRevision: Int
-    ) -> NSFont {
-        let cacheKey = ThemeFontCacheKey(
-            fontName: fontName,
-            cascadeFontNames: cascadeFontNames,
-            size: baseFontSize,
-            dynamicTypeSize: dynamicTypeSize,
-            registrationRevision: registrationRevision,
-            textStyle: textStyle
-        )
-
-        if let cached = ThemeProxyCache.nsFontCache[cacheKey] {
-            return cached
-        }
-
         let size = fontSize(for: dynamicTypeSize)
         let descriptor = NSFontDescriptor(name: fontName, size: size)
         let combinedDescriptor = descriptor.addingAttributes([
@@ -186,12 +151,9 @@ public struct ThemeFont: Hashable {
                 NSFontDescriptor(name: $0, size: size)
             },
         ])
-        let result = NSFont(descriptor: combinedDescriptor, size: size)
+        return NSFont(descriptor: combinedDescriptor, size: size)
             ?? NSFont(name: fontName, size: size)
             ?? .systemFont(ofSize: size)
-
-        ThemeProxyCache.nsFontCache[cacheKey] = result
-        return result
     }
 #endif
 
@@ -294,7 +256,7 @@ public struct ThemeFont: Hashable {
 }
 
 #if canImport(UIKit) && !os(watchOS)
-private extension DynamicTypeSize {
+nonisolated private extension DynamicTypeSize {
     var uiContentSizeCategory: UIContentSizeCategory {
         switch self {
         case .xSmall: return .extraSmall
@@ -314,7 +276,7 @@ private extension DynamicTypeSize {
     }
 }
 
-private extension ThemeFontTextStyle {
+nonisolated private extension ThemeFontTextStyle {
     var uiTextStyle: UIFont.TextStyle {
         switch self {
         case .largeTitle: .largeTitle
@@ -332,7 +294,7 @@ private extension ThemeFontTextStyle {
     }
 }
 #elseif canImport(AppKit)
-private extension DynamicTypeSize {
+nonisolated private extension DynamicTypeSize {
     var gammaScaleFactor: CGFloat {
         switch self {
         case .xSmall: 14 / 17
@@ -354,7 +316,7 @@ private extension DynamicTypeSize {
 #endif
 
 #if os(watchOS)
-private extension ThemeFontTextStyle {
+nonisolated private extension ThemeFontTextStyle {
     var swiftUITextStyle: Font.TextStyle {
         switch self {
         case .largeTitle: .largeTitle

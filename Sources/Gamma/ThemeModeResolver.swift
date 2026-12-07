@@ -48,7 +48,6 @@ nonisolated public struct ThemeModeContext: Hashable, Sendable {
         self.layoutDirection = layoutDirection
         self.horizontalSizeClass = horizontalSizeClass
     }
-
 }
 
 /// The color modes used by a dynamic color in light and dark appearances.
@@ -156,21 +155,22 @@ nonisolated private struct AnyThemeModeSelection: Hashable, @unchecked Sendable 
     }
 }
 
-nonisolated private enum StandardThemeModeSelection {
-    static let colors = ThemeColorModeSelection(light: "light", dark: "dark")
-    static let fonts = ThemeFontModeSelection(primary: "default")
-    static let units = "default"
-}
+nonisolated private let standardThemeModes = ThemeModes(
+    colors: ThemeColorModeSelection(light: "light", dark: "dark"),
+    fonts: ThemeFontModeSelection(primary: "default"),
+    units: "default"
+)
 
 /// Selects the raw theme modes to use for a SwiftUI environment.
 ///
-/// Resolution runs on the main actor as part of SwiftUI's environment update,
-/// so conforming application types do not need concurrency or `Hashable`
-/// annotations. Return built-in modes through ``ThemeModes`` and add custom
-/// families through ``ThemeModeAssignment``.
+/// Gamma evaluates the supported SwiftUI contexts on the main actor when
+/// installing a resolver and when its cache identity changes. Return built-in
+/// modes through ``ThemeModes`` and add custom families through
+/// ``ThemeModeAssignment``.
 @MainActor public protocol ThemeModeResolving {
     /// Identifies state that can change the modes returned for the same context.
-    /// Stateless resolvers use the default type identity.
+    /// Stateless resolvers use the default type identity. A stateful resolver
+    /// must return a new identity when the modes for any context change.
     var cacheIdentity: AnyHashable { get }
 
     /// Returns the family selections for the supplied SwiftUI environment.
@@ -194,40 +194,61 @@ public struct DefaultThemeModeResolver: ThemeModeResolving {
 
     /// Selects `light` and `dark` colors plus `default` fonts and units.
     public func modes(for _: ThemeModeContext) -> ThemeModes {
-        ThemeModes(
-            colors: StandardThemeModeSelection.colors,
-            fonts: StandardThemeModeSelection.fonts,
-            units: StandardThemeModeSelection.units
-        )
+        standardThemeModes
     }
 }
 
-struct AnyThemeModeResolver: Hashable {
-    private let identity: AnyHashable
-    private let resolver: any ThemeModeResolving
+/// The installed resolver and its selections as seen by SwiftUI's renderer.
+nonisolated struct ThemeModeTable: Equatable, Sendable {
+    static let standard = Self(resolverID: nil, selections: [:])
 
-    init<Resolver: ThemeModeResolving>(_ resolver: Resolver) {
-        identity = AnyHashable(ThemeModeResolverIdentity(
-            type: ObjectIdentifier(Resolver.self),
-            state: resolver.cacheIdentity
-        ))
-        self.resolver = resolver
-    }
+    let resolverID: UUID?
+    fileprivate let selections: [ThemeModeContext: ThemeModes]
 
     func modes(for context: ThemeModeContext) -> ThemeModes {
-        resolver.modes(for: context)
-    }
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.identity == rhs.identity
-    }
-
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(identity)
+        selections[context] ?? standardThemeModes
     }
 }
 
-private struct ThemeModeResolverIdentity: Hashable {
+/// Memoizes mode selection for one mounted theme installation. The public
+/// cache identity may contain a non-Sendable value, so it stays on MainActor.
+@MainActor
+final class ThemeModeResolution {
+    private var cached: (identity: ThemeModeResolverIdentity, table: ThemeModeTable)?
+
+    func table<Resolver: ThemeModeResolving>(for resolver: Resolver) -> ThemeModeTable {
+        let identity = ThemeModeResolverIdentity(
+            type: ObjectIdentifier(Resolver.self),
+            state: resolver.cacheIdentity
+        )
+        if let cached, cached.identity == identity {
+            return cached.table
+        }
+
+        // Keep this product exhaustive when adding fields to ThemeModeContext.
+        // Unknown cases added by a future SDK fall back to standard modes.
+        let sizeClasses: [UserInterfaceSizeClass?] = [nil, .compact, .regular]
+        var selections: [ThemeModeContext: ThemeModes] = [:]
+        for colorScheme in ColorScheme.allCases {
+            for layoutDirection in LayoutDirection.allCases {
+                for horizontalSizeClass in sizeClasses {
+                    let context = ThemeModeContext(
+                        colorScheme: colorScheme,
+                        layoutDirection: layoutDirection,
+                        horizontalSizeClass: horizontalSizeClass
+                    )
+                    selections[context] = resolver.modes(for: context)
+                }
+            }
+        }
+
+        let table = ThemeModeTable(resolverID: UUID(), selections: selections)
+        cached = (identity, table)
+        return table
+    }
+}
+
+private struct ThemeModeResolverIdentity: Equatable {
     let type: ObjectIdentifier
     let state: AnyHashable
 }

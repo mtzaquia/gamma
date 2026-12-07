@@ -129,7 +129,7 @@ public extension ThemeTokenGroup {
 /// also validates the shared `name`, `group`, and `modes` structure. During
 /// installation, Gamma requires one resolver-selected mode for the family and
 /// verifies that every token contains it.
-public struct ThemeExtensionRegistration {
+nonisolated public struct ThemeExtensionRegistration: Sendable {
     let identifier: ObjectIdentifier
     private let validator: any ThemeExtensionValidating
 
@@ -150,14 +150,14 @@ public struct ThemeExtensionRegistration {
     }
 }
 
-private protocol ThemeExtensionValidating {
+nonisolated private protocol ThemeExtensionValidating: Sendable {
     func validationIssues(
         in theme: RawTheme,
         modes: ThemeModes?
     ) -> [ThemeValidationIssue]
 }
 
-private struct TypedThemeExtensionValidator<Extension: ThemeExtension>: ThemeExtensionValidating
+nonisolated private struct TypedThemeExtensionValidator<Extension: ThemeExtension>: ThemeExtensionValidating
 where Extension.Selection == String {
     let family: Extension.Type
 
@@ -169,7 +169,7 @@ where Extension.Selection == String {
     }
 }
 
-struct ThemeExtensionRegistrations: Equatable {
+nonisolated struct ThemeExtensionRegistrations: Equatable, Sendable {
     static let empty = Self([])
 
     let values: [ThemeExtensionRegistration]
@@ -187,7 +187,7 @@ struct ThemeExtensionRegistrations: Equatable {
     }
 }
 
-extension RawTheme {
+nonisolated extension RawTheme {
     func extensionValidationIssues<Extension: ThemeExtension>(
         for _: Extension.Type,
         modes: ThemeModes?
@@ -316,33 +316,59 @@ extension RawTheme {
     }
 }
 
-private struct ThemeExtensionTokenCacheKey: Hashable {
+nonisolated private struct ThemeExtensionTokenCacheKey: Hashable, Sendable {
     let themeInstanceID: UUID
     let overrideHash: Int
     let extensionType: ObjectIdentifier
+    let alias: String?
 }
 
-enum ThemeExtensionTokenCache {
-    private static let cache = BoundedCache<ThemeExtensionTokenCacheKey, Any>(countLimit: 128)
+nonisolated enum ThemeExtensionTokenCache {
+    // Extension tokens only promise Decodable. Share their encoded data and
+    // give each caller its own decoded values, including reference payloads.
+    private static let cache = BoundedCache<ThemeExtensionTokenCacheKey, Data>(countLimit: 128)
 
     static func tokens<Extension: ThemeExtension>(
         for _: Extension.Type,
         in theme: RawTheme
     ) throws -> [String: Extension.Token]?
     where Extension.Selection == String {
+        try decodeTokens(for: Extension.self, in: theme, alias: nil)
+    }
+
+    static func token<Extension: ThemeExtension>(
+        _ alias: String,
+        for _: Extension.Type,
+        in theme: RawTheme
+    ) throws -> Extension.Token?
+    where Extension.Selection == String {
+        try decodeTokens(for: Extension.self, in: theme, alias: alias)?[alias]
+    }
+
+    private static func decodeTokens<Extension: ThemeExtension>(
+        for _: Extension.Type,
+        in theme: RawTheme,
+        alias: String?
+    ) throws -> [String: Extension.Token]? {
         let key = ThemeExtensionTokenCacheKey(
             themeInstanceID: theme.instanceID,
             overrideHash: theme.overrideHash,
-            extensionType: ObjectIdentifier(Extension.self)
+            extensionType: ObjectIdentifier(Extension.self),
+            alias: alias
         )
-        if let cached = cache[key] as? [String: Extension.Token] {
-            return cached
-        }
+        let data: Data
+        if let cached = cache[key] {
+            data = cached
+        } else {
+            guard var payload = theme.extensionPayloads[Extension.key] else { return nil }
+            if let alias, case let .object(tokens) = payload {
+                guard let token = tokens[alias] else { return nil }
+                payload = .object([alias: token])
+            }
 
-        guard let payload = theme.extensionPayloads[Extension.key] else { return nil }
-        let data = try JSONEncoder().encode(payload)
-        let tokens = try JSONDecoder().decode([String: Extension.Token].self, from: data)
-        cache[key] = tokens
-        return tokens
+            data = try JSONEncoder().encode(payload)
+            cache[key] = data
+        }
+        return try JSONDecoder().decode([String: Extension.Token].self, from: data)
     }
 }

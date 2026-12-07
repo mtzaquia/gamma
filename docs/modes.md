@@ -67,9 +67,9 @@ The standard resolver does not vary fonts or units with layout direction or size
 
 ## SwiftUI updates
 
-`@ThemeReader` participates in SwiftUI's dynamic-property lifecycle. It reads the resolver, color scheme, layout direction, size class, and active theme from one environment snapshot during view evaluation. Changing one of those values invalidates the consuming view through SwiftUI's normal dependency tracking.
+`@ThemeReader` participates in SwiftUI's dynamic-property lifecycle. It reads the active theme and selects the precomputed modes for the current color scheme, layout direction, and horizontal size class. Changing one of those values invalidates the consuming view through SwiftUI's normal dependency tracking.
 
-Keep `modes(for:)` cheap, deterministic, and free of side effects. `@ThemeReader` captures one resolver result during each DynamicProperty update and every token read in that body evaluation uses the same snapshot. SwiftUI may still evaluate a body more than once. Do not capture environment values inside the resolver; use the supplied context.
+Gamma calls `modes(for:)` on the main actor during theme installation and when the resolver’s cache identity changes. It evaluates all twelve supported combinations of appearance, layout direction, and size class, including a `nil` size class. Token reads use the selected modes from the same environment snapshot, including when SwiftUI updates dynamic properties off the main thread. Keep `modes(for:)` cheap, deterministic, and free of side effects, and use the supplied context for environment-dependent choices.
 
 Stateless resolvers need no identity boilerplate. If a resolver stores policy state that can change its answer for the same context, expose that state through `cacheIdentity`:
 
@@ -94,7 +94,7 @@ struct AppThemeModeResolver: ThemeModeResolving {
 
 Passing a resolver with a new identity invalidates its resolved token scope.
 
-Resolution is main-actor-bound because it runs inside SwiftUI's environment update. Client resolvers need no `nonisolated`, `Sendable`, or actor annotations.
+Client resolvers can continue to rely on the main actor. If a future size-class case is outside the precomputed table, Gamma uses standard modes for that context.
 
 Dynamic Type remains outside the resolver because the font modifier rebuilds its scaled concrete font when `dynamicTypeSize` changes.
 

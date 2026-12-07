@@ -22,17 +22,56 @@
 
 import SwiftUI
 
-struct ThemeFontRegistrationContext: Hashable {
+nonisolated struct ThemeFontRegistrationContext: Hashable, Sendable {
     static let ready = Self(revision: 0, isPending: false)
 
     let revision: Int
     let isPending: Bool
 }
 
-extension EnvironmentValues {
-    @Entry var theme: RawTheme = .empty
-    @Entry var themeModeResolver: AnyThemeModeResolver = .init(DefaultThemeModeResolver())
-    @Entry var themeExtensions: ThemeExtensionRegistrations = .empty
-    @Entry var themeFontRegistration = ThemeFontRegistrationContext.ready
-    @Entry var themeFontLineHeight: CGFloat? = nil
+nonisolated extension EnvironmentValues {
+    var theme: RawTheme {
+        get { self[ThemeKey.self] }
+        set { self[ThemeKey.self] = newValue }
+    }
+
+    var themeModeTable: ThemeModeTable {
+        get { self[ThemeModeTableKey.self] }
+        set { self[ThemeModeTableKey.self] = newValue }
+    }
+
+    var themeExtensions: ThemeExtensionRegistrations {
+        get { self[ThemeExtensionsKey.self] }
+        set { self[ThemeExtensionsKey.self] = newValue }
+    }
+
+    var themeFontRegistration: ThemeFontRegistrationContext {
+        get { self[ThemeFontRegistrationKey.self] }
+        set { self[ThemeFontRegistrationKey.self] = newValue }
+    }
+
+    var themeFontLineHeight: CGFloat? {
+        get { self[ThemeFontLineHeightKey.self] }
+        set { self[ThemeFontLineHeightKey.self] = newValue }
+    }
+}
+
+nonisolated private enum ThemeKey: EnvironmentKey {
+    static let defaultValue = RawTheme.empty
+}
+
+nonisolated private enum ThemeModeTableKey: EnvironmentKey {
+    static let defaultValue = ThemeModeTable.standard
+}
+
+nonisolated private enum ThemeExtensionsKey: EnvironmentKey {
+    static let defaultValue = ThemeExtensionRegistrations.empty
+}
+
+nonisolated private enum ThemeFontRegistrationKey: EnvironmentKey {
+    static let defaultValue = ThemeFontRegistrationContext.ready
+}
+
+nonisolated private enum ThemeFontLineHeightKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
 }

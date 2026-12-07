@@ -20,11 +20,12 @@
 //  SOFTWARE.
 //
 
-#if canImport(UIKit)
 import Foundation
 import SwiftUI
 import Testing
+#if canImport(UIKit)
 import UIKit
+#endif
 @testable import Gamma
 
 @Suite("Theme mode resolver")
@@ -108,61 +109,78 @@ struct ThemeModeResolverTests {
         #expect(darkModes[TestMotion.self] == "expressive")
     }
 
-    @Test("Type-erased resolvers compare using resolver state")
-    func typeErasedResolversCompareUsingResolverState() {
-        let compact = AnyThemeModeResolver(ResponsiveModeResolver(fallbackUnitMode: "compact"))
-        let sameCompact = AnyThemeModeResolver(ResponsiveModeResolver(fallbackUnitMode: "compact"))
-        let spacious = AnyThemeModeResolver(ResponsiveModeResolver(fallbackUnitMode: "spacious"))
+    @Test("The installed table matches the resolver for all twelve SwiftUI contexts")
+    func modeTableMatchesResolverForEveryContext() {
+        let resolver = ContextModeResolver(revision: 1)
+        let table = ThemeModeResolution().table(for: resolver)
+        let sizeClasses: [UserInterfaceSizeClass?] = [.compact, .regular, nil]
 
-        #expect(compact == sameCompact)
-        #expect(compact != spacious)
+        for colorScheme in [ColorScheme.light, .dark] {
+            for layoutDirection in [LayoutDirection.leftToRight, .rightToLeft] {
+                for horizontalSizeClass in sizeClasses {
+                    let context = ThemeModeContext(
+                        colorScheme: colorScheme,
+                        layoutDirection: layoutDirection,
+                        horizontalSizeClass: horizontalSizeClass
+                    )
+                    #expect(table.modes(for: context) == resolver.modes(for: context))
+                }
+            }
+        }
     }
 
-    @Test("Token cache scope follows theme, resolver, and environment rather than mode names")
+    @Test("The installed table refreshes when the resolver cache identity changes")
+    func modeTableRefreshesWhenResolverIdentityChanges() {
+        let resolution = ThemeModeResolution()
+        let context = ThemeModeContext(
+            colorScheme: .dark,
+            layoutDirection: .rightToLeft,
+            horizontalSizeClass: nil
+        )
+
+        let first = resolution.table(for: ContextModeResolver(revision: 1))
+        let same = resolution.table(for: ContextModeResolver(revision: 1))
+        let updatedResolver = ContextModeResolver(revision: 2)
+        let updated = resolution.table(for: updatedResolver)
+
+        #expect(first == same)
+        #expect(first.resolverID != updated.resolverID)
+        #expect(first.modes(for: context) != updated.modes(for: context))
+        #expect(updated.modes(for: context) == updatedResolver.modes(for: context))
+    }
+
+    @Test("Token cache scope follows the theme, resolver identity, and environment")
     func cacheScopeTracksResolutionInputs() {
         let themeID = UUID()
-        let compact = ThemeCacheScope(
-            themeInstanceID: themeID,
-            overrideHash: 0,
-            modeResolver: AnyThemeModeResolver(ResponsiveModeResolver()),
-            colorScheme: .light,
-            layoutDirection: .leftToRight,
-            horizontalSizeClass: .compact
-        )
-        let regular = ThemeCacheScope(
-            themeInstanceID: themeID,
-            overrideHash: 0,
-            modeResolver: AnyThemeModeResolver(ResponsiveModeResolver()),
-            colorScheme: .light,
-            layoutDirection: .leftToRight,
-            horizontalSizeClass: .regular
-        )
-        let dark = ThemeCacheScope(
-            themeInstanceID: themeID,
-            overrideHash: 0,
-            modeResolver: AnyThemeModeResolver(ResponsiveModeResolver()),
-            colorScheme: .dark,
-            layoutDirection: .leftToRight,
-            horizontalSizeClass: .compact
-        )
-        let replacementTheme = ThemeCacheScope(
-            themeInstanceID: UUID(),
-            overrideHash: 0,
-            modeResolver: AnyThemeModeResolver(ResponsiveModeResolver()),
-            colorScheme: .light,
-            layoutDirection: .leftToRight,
-            horizontalSizeClass: .compact
-        )
+        let resolverID = UUID()
 
-        #expect(compact != regular)
-        #expect(compact != dark)
-        #expect(compact != replacementTheme)
-        #expect(
-            ThemeTokenCacheKey(scope: compact, alias: "background")
-                == ThemeTokenCacheKey(scope: compact, alias: "background")
-        )
+        func scope(
+            theme: UUID = themeID,
+            resolver: UUID = resolverID,
+            appearance: ColorScheme = .light,
+            sizeClass: UserInterfaceSizeClass = .compact
+        ) -> ThemeCacheScope {
+            ThemeCacheScope(
+                themeInstanceID: theme,
+                overrideHash: 0,
+                resolverID: resolver,
+                context: ThemeModeContext(
+                    colorScheme: appearance,
+                    layoutDirection: .leftToRight,
+                    horizontalSizeClass: sizeClass
+                )
+            )
+        }
+
+        #expect(scope() != scope(sizeClass: .regular))
+        #expect(scope() != scope(appearance: .dark))
+        #expect(scope() != scope(theme: UUID()))
+        #expect(scope() != scope(resolver: UUID()))
+        #expect(ThemeTokenCacheKey(scope: scope(), alias: "background")
+            == ThemeTokenCacheKey(scope: scope(), alias: "background"))
     }
 
+#if canImport(UIKit)
     @Test("Theme modifier injects the resolver used by ThemeProxy")
     func themeModifierInjectsResolverUsedByThemeProxy() async throws {
         let rawTheme = try JSONDecoder().decode(
@@ -233,6 +251,21 @@ struct ThemeModeResolverTests {
           }
         }
         """
+#endif
+}
+
+private struct ContextModeResolver: ThemeModeResolving {
+    let revision: Int
+
+    var cacheIdentity: AnyHashable { revision }
+
+    func modes(for context: ThemeModeContext) -> ThemeModes {
+        ThemeModes(
+            colors: .init(light: context.colorScheme == .light ? "light" : "dim", dark: "dark"),
+            fonts: .init(primary: context.layoutDirection == .leftToRight ? "latin" : "arabic"),
+            units: "\(revision)-\(context.horizontalSizeClass.debugDescription)"
+        )
+    }
 }
 
 private struct ResponsiveModeResolver: ThemeModeResolving {
@@ -293,6 +326,7 @@ nonisolated private struct TestMotionToken: ThemeExtensionToken {
     let modes: [String: String]
 }
 
+#if canImport(UIKit)
 nonisolated private enum SpacingGroup: ThemeTokenGroup {
     typealias Family = Theme.Units
     static let name = "spacing"

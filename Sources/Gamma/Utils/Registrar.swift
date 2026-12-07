@@ -188,6 +188,7 @@ nonisolated protocol FontAvailabilityBackend {
 }
 
 nonisolated struct PlatformFontAvailabilityBackend: FontAvailabilityBackend {
+    // The platform font lookups can run on a background rendering thread.
     func isFontAvailable(named postScriptName: String, size: CGFloat) -> Bool {
 #if canImport(UIKit)
         UIFont(name: postScriptName, size: size) != nil

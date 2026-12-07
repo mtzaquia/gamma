@@ -144,11 +144,6 @@ struct FontRegistrarTests {
         ThemeProxyCache.uiFontCache[primaryKey] = platformFont
         ThemeProxyCache.uiFontCache[cascadeKey] = platformFont
         ThemeProxyCache.uiFontCache[retainedKey] = platformFont
-#elseif canImport(AppKit)
-        let platformFont = NSFont.systemFont(ofSize: 12)
-        ThemeProxyCache.nsFontCache[primaryKey] = platformFont
-        ThemeProxyCache.nsFontCache[cascadeKey] = platformFont
-        ThemeProxyCache.nsFontCache[retainedKey] = platformFont
 #endif
         ThemeProxyCache.swiftUIFontCache[primaryKey] = .system(size: 12)
         ThemeProxyCache.swiftUIFontCache[cascadeKey] = .system(size: 12)
@@ -163,10 +158,6 @@ struct FontRegistrarTests {
         #expect(ThemeProxyCache.uiFontCache[primaryKey] == nil)
         #expect(ThemeProxyCache.uiFontCache[cascadeKey] == nil)
         #expect(ThemeProxyCache.uiFontCache[retainedKey] != nil)
-#elseif canImport(AppKit)
-        #expect(ThemeProxyCache.nsFontCache[primaryKey] == nil)
-        #expect(ThemeProxyCache.nsFontCache[cascadeKey] == nil)
-        #expect(ThemeProxyCache.nsFontCache[retainedKey] != nil)
 #endif
         #expect(ThemeProxyCache.swiftUIFontCache[primaryKey] == nil)
         #expect(ThemeProxyCache.swiftUIFontCache[cascadeKey] == nil)

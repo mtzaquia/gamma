@@ -22,6 +22,6 @@
 
 import Foundation
 
-func ~=(regex: Regex<Substring>, str: String) -> Bool {
+nonisolated func ~=(regex: Regex<Substring>, str: String) -> Bool {
     (try? regex.firstMatch(in: str)) != nil
 }

@@ -182,14 +182,14 @@ public struct WithThemeOverrides<Content: View>: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.themeExtensions) private var themeExtensions
-    @Environment(\.themeModeResolver) private var modeResolver
+    @Environment(\.themeModeTable) private var modeTable
     @Environment(\.themeFontRegistration) private var fontRegistration
 
     let overrides: ThemeOverrides
     let content: Content
 
     public var body: some View {
-        let modes = modeResolver.modes(
+        let modes = modeTable.modes(
             for: ThemeModeContext(
                 colorScheme: colorScheme,
                 layoutDirection: layoutDirection,
@@ -197,16 +197,19 @@ public struct WithThemeOverrides<Content: View>: View {
             )
         )
 
+        let extensions = themeExtensions.values
+        let validatesFontAvailability = !fontRegistration.isPending
+
         content
-            .transformEnvironment(\.theme) { theme in
+            .transformEnvironment(\.theme) { @Sendable [overrides] theme in
                 let issues = theme.apply(overrides)
                 ThemeDiagnostics.validate(
                     theme,
                     modes: modes,
-                    extensions: themeExtensions.values,
+                    extensions: extensions,
                     additionalIssues: issues,
                     isOverride: true,
-                    validatesFontAvailability: !fontRegistration.isPending
+                    validatesFontAvailability: validatesFontAvailability
                 )
                 ThemeDiagnostics.overridesApplied(theme, overrides: overrides)
             }
@@ -220,7 +223,7 @@ public struct WithThemeOverrides<Content: View>: View {
     }
 }
 
-extension RawTheme {
+nonisolated extension RawTheme {
     mutating func apply(_ overrides: ThemeOverrides) -> [ThemeValidationIssue] {
         var issues: [ThemeValidationIssue] = []
 
@@ -331,6 +334,6 @@ extension RawTheme {
     }
 }
 
-private enum OverridePayloadError: Error {
+nonisolated private enum OverridePayloadError: Error {
     case expectedModeDictionary
 }
