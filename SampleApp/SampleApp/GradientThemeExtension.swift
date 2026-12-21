@@ -63,7 +63,16 @@ extension SampleTheme {
 extension ThemeProxy {
     /// The concrete parameter gives dot completion the full set of gradient aliases.
     func gradient(_ alias: Theme.Alias<Theme.Gradients>) -> LinearGradient {
-        guard let mode = resolve(alias), !mode.stops.isEmpty else {
+        renderGradient(resolve(alias))
+    }
+
+    /// Stored group aliases retain their group checks during resolution.
+    func gradient(_ alias: some ThemeTokenAlias<Theme.Gradients>) -> LinearGradient {
+        renderGradient(resolve(alias.themeAlias))
+    }
+
+    private func renderGradient(_ mode: Theme.Gradients.Value?) -> LinearGradient {
+        guard let mode, !mode.stops.isEmpty else {
             return LinearGradient(
                 colors: [.clear],
                 startPoint: .topLeading,

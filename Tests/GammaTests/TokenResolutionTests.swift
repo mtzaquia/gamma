@@ -26,9 +26,9 @@ import Testing
 
 @testable import Gamma
 
-nonisolated private enum WrongGroup: ThemeTokenGroup {
-    typealias Family = Theme.Colors
-    static let name = "other"
+nonisolated private enum WrongGroup<F: ThemeTokenFamily>: ThemeTokenGroup {
+    typealias Family = F
+    static var name: String { "other" }
 }
 
 @Suite("Token resolution")
@@ -53,7 +53,7 @@ struct TokenResolutionTests {
         let second = proxy(base)
         let alias = Theme.Alias<Theme.Colors>(rawValue: "content/text")
         let wrong = try JSONDecoder().decode(
-            Theme.Alias<WrongGroup>.self,
+            Theme.Alias<WrongGroup<Theme.Colors>>.self,
             from: Data(#""content/text""#.utf8)
         )
         for scheme in [ColorScheme.light, .dark] {
@@ -64,6 +64,22 @@ struct TokenResolutionTests {
             #expect(original != fallback)
             #expect(first.color(alias).resolve(in: environment) == original)
         }
+    }
+
+    @Test("Stored font and unit aliases retain their group after decoding")
+    func decodedGroups() throws {
+        let reader = proxy(try theme())
+        let decoder = JSONDecoder()
+        let font = try decoder.decode(
+            Theme.Alias<WrongGroup<Theme.Fonts>>.self, from: Data(#""typography/body""#.utf8)
+        )
+        let unit = try decoder.decode(
+            Theme.Alias<WrongGroup<Theme.Units>>.self, from: Data(#""spacing/default""#.utf8)
+        )
+        #expect(reader.font(font) == .fallback)
+        #expect(reader.unit(unit) == 0)
+        #expect(reader.font(.init(rawValue: font.rawValue)) != .fallback)
+        #expect(reader.unit(.init(rawValue: unit.rawValue)) == 12)
     }
 
     @Test("A unit uses its selected mode directly")

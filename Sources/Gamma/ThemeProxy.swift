@@ -128,7 +128,16 @@ nonisolated public extension ThemeProxy {
     /// - Parameter alias: An alias from any group owned by ``Theme/Colors``.
     /// - Returns: The resolved dynamic color, or Gamma's color fallback when
     ///   resolution fails.
-    func color<Scope: ThemeAliasScope>(_ alias: Theme.Alias<Scope>) -> Color
+    func color(_ alias: Theme.Alias<Theme.Colors>) -> Color {
+        resolveColor(alias)
+    }
+
+    /// Resolves a stored color alias while preserving its group restriction.
+    func color(_ alias: some ThemeTokenAlias<Theme.Colors>) -> Color {
+        resolveColor(alias.themeAlias)
+    }
+
+    private func resolveColor<Scope: ThemeAliasScope>(_ alias: Theme.Alias<Scope>) -> Color
     where Scope.Family == Theme.Colors {
         let snapshot = currentSnapshot
         let token = snapshot.token(snapshot.theme.colors[alias.rawValue], for: alias)
@@ -145,7 +154,16 @@ nonisolated public extension ThemeProxy {
     /// - Parameter alias: An alias from any group owned by ``Theme/Fonts``.
     /// - Returns: The resolved theme font, or a system-font fallback when
     ///   resolution fails.
-    func font<Scope: ThemeAliasScope>(_ alias: Theme.Alias<Scope>) -> ThemeFont
+    func font(_ alias: Theme.Alias<Theme.Fonts>) -> ThemeFont {
+        resolveFont(alias)
+    }
+
+    /// Resolves a stored font alias while preserving its group restriction.
+    func font(_ alias: some ThemeTokenAlias<Theme.Fonts>) -> ThemeFont {
+        resolveFont(alias.themeAlias)
+    }
+
+    private func resolveFont<Scope: ThemeAliasScope>(_ alias: Theme.Alias<Scope>) -> ThemeFont
     where Scope.Family == Theme.Fonts {
         let snapshot = currentSnapshot
         let selection = snapshot.modes.fonts
@@ -170,7 +188,16 @@ nonisolated public extension ThemeProxy {
     ///
     /// - Parameter alias: An alias from any group owned by ``Theme/Units``.
     /// - Returns: The resolved unit, or `0` when resolution fails.
-    func unit<Scope: ThemeAliasScope>(_ alias: Theme.Alias<Scope>) -> CGFloat
+    func unit(_ alias: Theme.Alias<Theme.Units>) -> CGFloat {
+        resolveUnit(alias)
+    }
+
+    /// Resolves a stored unit alias while preserving its group restriction.
+    func unit(_ alias: some ThemeTokenAlias<Theme.Units>) -> CGFloat {
+        resolveUnit(alias.themeAlias)
+    }
+
+    private func resolveUnit<Scope: ThemeAliasScope>(_ alias: Theme.Alias<Scope>) -> CGFloat
     where Scope.Family == Theme.Units {
         let snapshot = currentSnapshot
         guard let unit = snapshot.token(snapshot.theme.units[alias.rawValue], for: alias) else { return 0 }

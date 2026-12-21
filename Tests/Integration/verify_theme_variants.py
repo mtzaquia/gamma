@@ -58,15 +58,30 @@ extension ThemeProxy {
     nonisolated func gradient(_ alias: Theme.Alias<Theme.Gradients>) -> Theme.Gradients.Value? {
         resolve(alias)
     }
+
+    nonisolated func gradient(_ alias: some ThemeTokenAlias<Theme.Gradients>) -> Theme.Gradients.Value? {
+        resolve(alias.themeAlias)
+    }
 }
 
-nonisolated func readGradients(_ theme: ThemeProxy) {
-    // Both colors and gradients have a brand/hero token.
+nonisolated func readTokens(_ theme: ThemeProxy) {
+    // Each family has a brand/hero token. Check both direct and stored forms.
+    _ = theme.font(.brandHero)
+    _ = theme.unit(.brandHero)
     _ = theme.gradient(.brandHero)
     _ = theme.gradient(.background)
     _ = theme.color(.brandHero)
     let brand: Theme.Gradients.BrandAlias = .brandHero
-    _ = theme.resolve(brand)
+    _ = theme.gradient(brand)
+    let color: Theme.Colors.BrandAlias = .brandHero
+    let font: Theme.Fonts.BrandAlias = .brandHero
+    let spacing: Theme.Units.SpacingAlias = .spacingDefault
+    _ = theme.color(color)
+    _ = theme.font(font)
+    _ = theme.unit(spacing)
+    _ = [color].map(theme.color)
+    _ = [font].map(theme.font)
+    _ = [spacing].map(theme.unit)
 }
 
 nonisolated func changes() throws -> ThemeOverrides {
@@ -95,6 +110,8 @@ print("Loaded all variants", spacing.rawValue)
     inputs = [target / "Base.theme.json", themes / "Light.theme.json", themes / "Variants/Night.theme.json"]
     document = json.loads((gamma / "Tests/GammaTests/Resources/Modifier.theme.json").read_text())
     document["colors"]["brand/hero"] = {**document["colors"]["content/text"], "group": "brand"}
+    document["fonts"]["brand/hero"] = {**document["fonts"]["typography/body"], "group": "brand"}
+    document["units"]["brand/hero"] = {**document["units"]["spacing/default"], "group": "brand"}
     document["gradients"] = {
         "brand/hero": {"name": "Hero", "group": "brand", "modes": {"day": {"stops": ["content/text"]}}},
         "background": {"name": "Background", "group": "", "modes": {"day": {"stops": ["brand/hero"]}}},
@@ -108,11 +125,15 @@ print("Loaded all variants", spacing.rawValue)
     output = swift(package, "run", "Probe")
     assert "Loaded all variants spacing/default" in output, output
     wrong_family = target / "WrongFamily.swift"
-    wrong_family.write_text("import Gamma\nfunc invalid(_ theme: ThemeProxy) { _ = theme.gradient(.contentText) }\n")
-    diagnostic = swift(package, "build", fails=True)
-    assert "contentText" in diagnostic and "Gradients" in diagnostic, diagnostic
+    for call in [
+        "gradient(.contentText)", "color(.typographyBody)", "font(.spacingDefault)",
+        "unit(.contentText)", "unit(Theme.Colors.BrandAlias.brandHero)",
+    ]:
+        wrong_family.write_text(f"import Gamma\nfunc invalid(_ theme: ThemeProxy) {{ _ = theme.{call} }}\n")
+        diagnostic = swift(package, "build", fails=True)
+        assert call in diagnostic, diagnostic
     wrong_family.unlink()
-    print("PASS: the gradient accessor resolves shared names and rejects color-only aliases", flush=True)
+    print("PASS: direct and stored aliases retain family restrictions across shared names", flush=True)
     generated, = (package / ".build").rglob("Gamma+Tokens.generated.swift")
     source = generated.read_bytes()
     destination = package / "Tokens.swift"

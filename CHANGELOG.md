@@ -69,6 +69,10 @@ Gamma 3 removes `GammaGeneratePlugin` and the `swift package generate-gamma` com
 
 Pass all variants together for contract validation. Generated `ThemeResource.fileName` values now include the bundle-relative path for copied folders. Regenerate checked-in references for nested resources.
 
+## Alias completion
+
+`theme.color(.)`, `theme.font(.)` and `theme.unit(.)` give completion a concrete family. Existing calls with stored group aliases continue to work. Custom accessors can use the same [two overloads](docs/theme-extensions.md#resolve-the-selected-payload) to support both forms. The generated aliases and theme JSON stay the same.
+
 ## Resolution and caching
 
 - Gamma reads units directly and caches dynamic colors by both selected color values. A rejected alias from the wrong group no longer affects valid color reads.

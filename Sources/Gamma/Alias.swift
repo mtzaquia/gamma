@@ -31,6 +31,19 @@ public enum IllustrationAsset: AssetType {}
 /// Asset type marker for animation resources (e.g., Lottie).
 public enum AnimationAsset: AssetType {}
 
+/// A typed alias that retains its family and any restriction to a token group.
+///
+/// Gamma's aliases already conform. Use this constraint for an accessor that
+/// accepts stored aliases from different groups in the same family.
+nonisolated public protocol ThemeTokenAlias<Family>: Sendable {
+    /// The built-in or custom family that owns the token.
+    associatedtype Family: ThemeTokenFamily
+    /// The family or group used to validate the token.
+    associatedtype AliasScope: ThemeAliasScope where AliasScope.Family == Family
+    /// The original alias, retaining its group for runtime validation.
+    var themeAlias: Theme.Alias<AliasScope> { get }
+}
+
 /// Namespace for design token alias types used to look up theme values.
 public enum Theme {
     /// An alias for a local icon asset.
@@ -41,7 +54,12 @@ public enum Theme {
     /// A family scope accepts tokens from any of its groups. A generated group
     /// scope lets component parameters accept only that group, such as
     /// `Theme.Units.SpacingAlias`.
-    nonisolated public struct Alias<Scope: ThemeAliasScope>: RawRepresentable, Codable, Hashable, Sendable {
+    nonisolated public struct Alias<Scope: ThemeAliasScope>: RawRepresentable, Codable, Hashable, ThemeTokenAlias {
+        /// The family that owns this alias.
+        public typealias Family = Scope.Family
+        /// The original alias, including its scope.
+        public var themeAlias: Self { self }
+
         /// The family or generated group represented by this alias.
         public typealias AliasScope = Scope
 

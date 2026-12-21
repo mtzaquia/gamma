@@ -22,6 +22,8 @@ struct Card: View {
 
 Generated aliases are typed by both their value family and semantic group. They keep raw theme keys out of view code while letting a component distinguish, for example, spacing from radius even though both resolve to `CGFloat`.
 
+Dot completion follows the accessor's family. For example, `theme.unit(.)` offers spacing and radius aliases together. For a parameter typed as `Theme.Units.SpacingAlias`, completion narrows to just spacing. Pass the stored value directly to `theme.unit(padding)`. Gamma retains the group check, including for decoded aliases.
+
 Consumer-defined families can use the same alias-to-value pattern through a small app-owned proxy extension. See [Theme extensions](theme-extensions.md).
 
 ## Compose tokens across groups
@@ -43,7 +45,7 @@ The family determines how Gamma resolves the token, while the absence of a group
 
 ## Restrict component token parameters
 
-Every non-empty group generates an alias nested under its family. A component can require those generated types while Gamma's resolver remains generic across all groups in the family:
+Every non-empty group generates an alias nested under its family. A component can require these types and pass them directly to the built-in accessors.
 
 ```swift
 struct TokenCard<Content: View>: View {

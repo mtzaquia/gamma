@@ -71,7 +71,15 @@ AppRoot().theme(.app, modeResolver: AppModes())
 ```swift
 extension ThemeProxy {
   func gradient(_ alias: Theme.Alias<Theme.Gradients>) -> LinearGradient {
-    let stops = resolve(alias)?.stops ?? []
+    renderGradient(resolve(alias))
+  }
+
+  func gradient(_ alias: some ThemeTokenAlias<Theme.Gradients>) -> LinearGradient {
+    renderGradient(resolve(alias.themeAlias))
+  }
+
+  private func renderGradient(_ value: Theme.Gradients.Value?) -> LinearGradient {
+    let stops = value?.stops ?? []
     return LinearGradient(
       colors: stops.isEmpty ? [.clear] : stops.map(color),
       startPoint: .top,
@@ -89,9 +97,14 @@ var body: some View {
 }
 ```
 
-For a component limited to brand gradients, use `Theme.Gradients.BrandAlias` as its parameter. Pass an already typed group alias directly to `theme.resolve(_:)`. The family and group alias types are distinct, even though both expose `.brandHero`.
+The second overload accepts stored aliases, including narrower types such as `Theme.Gradients.BrandAlias`. Gamma aliases already conform to `ThemeTokenAlias`. The `themeAlias` property preserves the original scope so resolution can check its group.
 
-A generic helper taking `Theme.Alias<Scope>` with `where Scope.Family == Theme.Gradients` accepts both types and rejects other families at compile time. SourceKit can still suggest unrelated tokens for that signature.
+```swift
+let brand: Theme.Gradients.BrandAlias = .brandHero
+let background = theme.gradient(brand)
+```
+
+If you only call the helper with a family alias or shorthand like `.brandHero`, you can omit the second overload. A generic parameter of type `Theme.Alias<Scope>` can lead SourceKit to suggest unrelated tokens even with a family constraint. Use `some ThemeTokenAlias<Theme.Gradients>` alongside the concrete parameter to keep completion focused.
 
 ## Validation and failures
 
