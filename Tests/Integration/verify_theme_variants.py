@@ -32,13 +32,12 @@ let package = Package(
         name: "Probe",
         dependencies: [.product(name: "Gamma", package: "Gamma")],
         resources: [.process("Base.theme.json"), .copy("Themes")],
-        swiftSettings: [.defaultIsolation(MainActor.self)],
+        swiftSettings: [.defaultIsolation(MainActor.self), .enableUpcomingFeature("MemberImportVisibility")],
         plugins: [.plugin(name: "GammaBuildPlugin", package: "Gamma")]
     )]
 )
 '''.replace("GAMMA_PATH", json.dumps(str(gamma))))
-    (target / "main.swift").write_text('''import Foundation
-import Gamma
+    (target / "Views.swift").write_text('''import Gamma
 import SwiftUI
 
 public extension Theme.Gradients {
@@ -97,12 +96,23 @@ nonisolated func readTokens(_ theme: ThemeProxy) {
     _ = [font].map(theme.font)
     _ = [spacing].map(theme.unit)
 }
+''')
+    (target / "ThemeValues.swift").write_text('''import Gamma
+
+nonisolated func checkFailure(_ failure: ThemeValidationError, reference: RawTheme) {
+    precondition(reference.id == "base")
+    precondition(failure.issues.contains { $0.contains("brand/hero.modes.day.stops[0]") })
+    precondition(failure.description.contains("missing/colour"))
+}
 
 nonisolated func changes() throws -> ThemeOverrides {
     var overrides = ThemeOverrides()
     let accent = Theme.Colors.Value(hex: "#113355")
     let body = Theme.Fonts.Value(fontSize: 16, fontName: "system", lineHeight: 20)
     let gap: Theme.Units.Value = 12
+    precondition(accent.hex == "#113355" && accent.alpha == 1)
+    precondition(Theme.Colors.Value(hexa: "#113355FF") == accent)
+    precondition(body.fontSize == 16 && body.textCase == .original)
     try overrides.set(.contentText, modes: ["light": accent, "dark": .init(hex: "#EEEEEE")])
     try overrides.set(.typographyBody, modes: ["default": body])
     try overrides.set(.brandHero, modes: ["light": .init(hex: "#000000"), "dark": accent])
@@ -114,6 +124,9 @@ nonisolated func changes() throws -> ThemeOverrides {
     try overrides.set(Theme.Alias<Theme.Motion>.duration, modes: ["normal": 0.3])
     return overrides
 }
+''')
+    (target / "main.swift").write_text('''import Foundation
+import Gamma
 
 var modes = ThemeModes()
 modes[Theme.Gradients.self] = "day"
@@ -136,8 +149,7 @@ do {
     _ = try variants[0].decodeVariant(from: Data(broken.utf8), modes: [modes])
     fatalError("Accepted an unknown gradient stop")
 } catch {
-    precondition(error.description.contains("brand/hero.modes.day.stops[0]"))
-    precondition(error.description.contains("missing/colour"))
+    checkFailure(error, reference: variants[0])
 }
 print("Loaded all variants", spacing.rawValue)
 ''')
@@ -158,6 +170,7 @@ print("Loaded all variants", spacing.rawValue)
 
     output = swift(package, "run", "Probe")
     assert "Loaded all variants spacing/default" in output, output
+    print("PASS: import Gamma alone exposes theme values and errors with member visibility enabled", flush=True)
     print("PASS: generated families reject downloaded references to missing colours", flush=True)
     wrong_family = target / "WrongFamily.swift"
     for call in [

@@ -23,11 +23,6 @@
 import GammaSchema
 import Foundation
 
-package typealias ThemeValidationIssue = GammaSchema.ThemeValidationIssue
-
-/// Recoverable failures reported before publishing a theme or override.
-public typealias ThemeValidationError = GammaSchema.ThemeValidationError
-
 nonisolated extension RawTheme {
     /// Decodes a full replacement against this reference theme before publication.
     ///

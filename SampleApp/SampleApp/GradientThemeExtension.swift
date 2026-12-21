@@ -21,7 +21,6 @@
 //
 
 import Gamma
-import GammaSchema
 import SwiftUI
 
 public extension Theme.Gradients {

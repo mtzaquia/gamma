@@ -20,6 +20,8 @@
 //  SOFTWARE.
 //
 
-import GammaSchema
-
-package typealias RawDefaults = GammaSchema.RawDefaults
+// Keep the defining modules visible for member lookup without exposing
+// the schema's backing value types or importing all of Foundation.
+@_exported import struct Foundation.CGFloat
+@_exported import struct GammaSchema.RawTheme
+@_exported import struct GammaSchema.ThemeValidationError

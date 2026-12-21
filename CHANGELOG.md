@@ -4,6 +4,8 @@
 
 The theme JSON and generated aliases stay the same. Apps using the standard resolver and the built-in `color(_:)`, `font(_:)`, and `unit(_:)` methods can keep those calls.
 
+`import Gamma` is enough to construct theme values, read `RawTheme` and inspect `ThemeValidationError`, including in targets with member import visibility enabled. Remove any `import GammaSchema` added for those APIs.
+
 `ThemeModes()` selects `light` and `dark` colors, `default` fonts without cascades, and `default` units. Supply just the properties that differ. Selecting a custom mode supplies the family type for validation and overrides.
 
 ```swift

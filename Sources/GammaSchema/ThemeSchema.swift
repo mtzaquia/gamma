@@ -184,7 +184,10 @@ package struct ThemePayload: Sendable {
 #endif
 }
 
-/// The decoded representation of a design-system theme payload.
+/// A design-system theme decoded from the shared JSON format.
+///
+/// Each decoded payload has a distinct runtime identity. Replacing server data
+/// with the same logical `id` still invalidates SwiftUI and token caches.
 public struct RawTheme: Decodable, Identifiable, Hashable, Sendable {
     /// A logical identifier supplied by the theme producer.
     public let id: String
