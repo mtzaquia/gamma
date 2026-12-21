@@ -43,10 +43,12 @@ Gamma supports iOS 17+, macOS 14+, and watchOS 26+, and uses the Swift 6.3 packa
 dependencies: [
   .package(
     url: "https://github.com/mtzaquia/gamma.git",
-    from: "2.1.0"
+    from: "2.1.2"
   ),
 ]
 ```
+
+This checkout contains unreleased Gamma 3 changes. See the [migration notes](CHANGELOG.md) for updated mode selection and custom family registration, or use the [2.1.2 documentation](https://github.com/mtzaquia/gamma/tree/v2.1.2) with the dependency above.
 
 ## Five-minute start
 

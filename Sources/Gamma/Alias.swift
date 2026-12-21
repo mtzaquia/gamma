@@ -41,8 +41,7 @@ public enum Theme {
     /// A family scope accepts tokens from any of its groups. A generated group
     /// scope lets component parameters accept only that group, such as
     /// `Theme.Units.SpacingAlias`.
-    nonisolated public struct Alias<Scope: ThemeAliasScope>: RawRepresentable, Codable, Hashable, Sendable
-    where Scope.Family: ThemeExtension {
+    nonisolated public struct Alias<Scope: ThemeAliasScope>: RawRepresentable, Codable, Hashable, Sendable {
         /// The family or generated group represented by this alias.
         public typealias AliasScope = Scope
 

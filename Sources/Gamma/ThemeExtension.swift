@@ -46,27 +46,32 @@ nonisolated public protocol ThemeExtensionToken: Decodable {
 /// Identifies the family and optional group constraint carried by a token alias.
 nonisolated public protocol ThemeAliasScope: Sendable {
     /// The family that resolves aliases in this scope.
-    associatedtype Family
+    associatedtype Family: ThemeTokenFamily
 
     /// The exact token group required by the scope, or `nil` for any group in
     /// the family.
     static var groupName: String? { get }
 }
 
-/// Connects a token family to its concrete payload and resolver selection.
-nonisolated public protocol ThemeExtension: ThemeAliasScope where Family == Self {
+/// The common contract for built-in and custom token families.
+///
+/// Conform app-defined families to ``ThemeExtension`` to select and resolve
+/// a named mode for each custom token.
+nonisolated public protocol ThemeTokenFamily: ThemeAliasScope where Family == Self {
     /// The top-level JSON key whose value is the family's token dictionary.
     static var key: String { get }
 
     /// The concrete token decoded for this family.
     associatedtype Token: ThemeExtensionToken
-
-    /// The resolver value for this family. Custom families normally use the
-    /// default `String`; Gamma's built-in families may use richer policies.
-    associatedtype Selection: Hashable & Sendable = String
 }
 
-public extension ThemeExtension {
+/// An app-defined family whose tokens each supply a value for one selected mode.
+///
+/// Use the family type as a subscript on ``ThemeModes`` and register it with
+/// the theme modifier to validate the payload during installation.
+nonisolated public protocol ThemeExtension: ThemeTokenFamily {}
+
+public extension ThemeTokenFamily {
     /// Family-scoped aliases accept tokens from any group.
     nonisolated static var groupName: String? { nil }
 }
@@ -77,33 +82,27 @@ nonisolated extension RawUnit: ThemeExtensionToken {}
 
 public extension Theme {
     /// The built-in color token family.
-    nonisolated enum Colors: ThemeExtension {
+    nonisolated enum Colors: ThemeTokenFamily {
         /// The top-level JSON key for color tokens.
         nonisolated public static let key = "colors"
         /// The decoded token type for this family.
         public typealias Token = RawColor
-        /// The light and dark mode-name pair selected by the resolver.
-        public typealias Selection = ThemeColorModeSelection
     }
 
     /// The built-in font token family.
-    nonisolated enum Fonts: ThemeExtension {
+    nonisolated enum Fonts: ThemeTokenFamily {
         /// The top-level JSON key for font tokens.
         nonisolated public static let key = "fonts"
         /// The decoded token type for this family.
         public typealias Token = RawFont
-        /// The primary and cascade mode names selected by the resolver.
-        public typealias Selection = ThemeFontModeSelection
     }
 
     /// The built-in numeric unit token family.
-    nonisolated enum Units: ThemeExtension {
+    nonisolated enum Units: ThemeTokenFamily {
         /// The top-level JSON key for numeric unit tokens.
         nonisolated public static let key = "units"
         /// The decoded token type for this family.
         public typealias Token = RawUnit
-        /// The mode name selected by the resolver.
-        public typealias Selection = String
     }
 }
 
@@ -112,7 +111,7 @@ public extension Theme {
 /// Gamma generates one marker conforming to this protocol for every distinct
 /// non-empty `group` value in each built-in or consumer-defined family. Tokens
 /// with an empty group use their family as the alias scope instead.
-nonisolated public protocol ThemeTokenGroup: ThemeAliasScope where Family: ThemeExtension {
+nonisolated public protocol ThemeTokenGroup: ThemeAliasScope {
     /// The exact non-empty `group` value stored in the theme.
     static var name: String { get }
 }
@@ -122,64 +121,17 @@ public extension ThemeTokenGroup {
     nonisolated static var groupName: String? { name }
 }
 
-/// Registers a consumer-defined token family for validation during theme installation.
-///
-/// Registration requires the extension's top-level key to exist and contain a
-/// keyed dictionary whose values decode as the extension's token type. Gamma
-/// also validates the shared `name`, `group`, and `modes` structure. During
-/// installation, Gamma requires one resolver-selected mode for the family and
-/// verifies that every token contains it.
-nonisolated public struct ThemeExtensionRegistration: Sendable {
-    let identifier: ObjectIdentifier
-    private let validator: any ThemeExtensionValidating
-
-    /// Creates a registration for a theme extension family.
-    ///
-    /// - Parameter family: The family to decode and validate when its theme is installed.
-    public init<Extension: ThemeExtension>(_ family: Extension.Type)
-    where Extension.Selection == String {
-        identifier = ObjectIdentifier(Extension.self)
-        validator = TypedThemeExtensionValidator(family: family)
-    }
-
-    func validationIssues(
-        in theme: RawTheme,
-        modes: ThemeModes?
-    ) -> [ThemeValidationIssue] {
-        validator.validationIssues(in: theme, modes: modes)
-    }
-}
-
-nonisolated private protocol ThemeExtensionValidating: Sendable {
-    func validationIssues(
-        in theme: RawTheme,
-        modes: ThemeModes?
-    ) -> [ThemeValidationIssue]
-}
-
-nonisolated private struct TypedThemeExtensionValidator<Extension: ThemeExtension>: ThemeExtensionValidating
-where Extension.Selection == String {
-    let family: Extension.Type
-
-    func validationIssues(
-        in theme: RawTheme,
-        modes: ThemeModes?
-    ) -> [ThemeValidationIssue] {
-        theme.extensionValidationIssues(for: family, modes: modes)
-    }
-}
-
 nonisolated struct ThemeExtensionRegistrations: Equatable, Sendable {
     static let empty = Self([])
 
-    let values: [ThemeExtensionRegistration]
-    private let identifiers: [ObjectIdentifier]
+    let values: [any ThemeExtension.Type]
+    let identifiers: [ObjectIdentifier]
 
     var count: Int { values.count }
 
-    init(_ values: [ThemeExtensionRegistration]) {
+    init(_ values: [any ThemeExtension.Type]) {
         self.values = values
-        identifiers = values.map(\.identifier)
+        identifiers = values.map(ObjectIdentifier.init)
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -191,8 +143,7 @@ nonisolated extension RawTheme {
     func extensionValidationIssues<Extension: ThemeExtension>(
         for _: Extension.Type,
         modes: ThemeModes?
-    ) -> [ThemeValidationIssue]
-    where Extension.Selection == String {
+    ) -> [ThemeValidationIssue] {
         let structuralIssues = extensionStructureValidationIssues(forKey: Extension.key)
         guard structuralIssues.isEmpty else { return structuralIssues }
 
@@ -331,8 +282,7 @@ nonisolated enum ThemeExtensionTokenCache {
     static func tokens<Extension: ThemeExtension>(
         for _: Extension.Type,
         in theme: RawTheme
-    ) throws -> [String: Extension.Token]?
-    where Extension.Selection == String {
+    ) throws -> [String: Extension.Token]? {
         try decodeTokens(for: Extension.self, in: theme, alias: nil)
     }
 
@@ -340,8 +290,7 @@ nonisolated enum ThemeExtensionTokenCache {
         _ alias: String,
         for _: Extension.Type,
         in theme: RawTheme
-    ) throws -> Extension.Token?
-    where Extension.Selection == String {
+    ) throws -> Extension.Token? {
         try decodeTokens(for: Extension.self, in: theme, alias: alias)?[alias]
     }
 

@@ -60,7 +60,7 @@ struct ThemeExtensionTests {
             )
         let theme = try decode(json)
         let issues = theme.validationIssues(
-            extensions: [ThemeExtensionRegistration(Theme.TestGradients.self)]
+            extensions: [Theme.TestGradients.self]
         )
         let paths = Set(issues.map(\.path))
 
@@ -75,7 +75,7 @@ struct ThemeExtensionTests {
         let json = String(Self.themeJSON[..<extensionStart.lowerBound]) + "\n}"
         let theme = try decode(json)
         let issues = theme.validationIssues(
-            extensions: [ThemeExtensionRegistration(Theme.TestGradients.self)]
+            extensions: [Theme.TestGradients.self]
         )
 
         #expect(issues.contains {
@@ -91,7 +91,7 @@ struct ThemeExtensionTests {
         )
         let theme = try decode(json)
         let issues = theme.validationIssues(
-            extensions: [ThemeExtensionRegistration(Theme.TestGradients.self)]
+            extensions: [Theme.TestGradients.self]
         )
 
         #expect(issues.contains {
@@ -112,7 +112,7 @@ struct ThemeExtensionTests {
             .theme(
                 rawTheme,
                 modeResolver: TestExtensionModeResolver(),
-                extensions: [ThemeExtensionRegistration(Theme.TestGradients.self)]
+                extensions: [Theme.TestGradients.self]
             )
             .environment(\.colorScheme, .dark)
         let hostingController = UIHostingController(rootView: view)
@@ -133,12 +133,8 @@ struct ThemeExtensionTests {
     @Test("Registered extensions validate the resolver-selected mode")
     func registeredExtensionModeIsValidated() throws {
         let theme = try decode(Self.themeJSON)
-        let missingSelection = ThemeModes(
-            colors: .init(light: "light", dark: "dark"),
-            fonts: .init(primary: "default"),
-            units: "default"
-        )
-        let registration = ThemeExtensionRegistration(Theme.TestGradients.self)
+        let missingSelection = ThemeModes()
+        let registration = Theme.TestGradients.self
 
         let selectionIssues = theme.validationIssues(
             modes: missingSelection,
@@ -148,14 +144,8 @@ struct ThemeExtensionTests {
             $0.path == "resolver.gradients"
         })
 
-        let invalidSelection = ThemeModes(
-            colors: .init(light: "light", dark: "dark"),
-            fonts: .init(primary: "default"),
-            units: "default",
-            extensions: [
-                ThemeModeAssignment(Theme.TestGradients.self, mode: "highContrast"),
-            ]
-        )
+        var invalidSelection = missingSelection
+        invalidSelection[Theme.TestGradients.self] = "highContrast"
         let modeIssues = theme.validationIssues(
             modes: invalidSelection,
             extensions: [registration]
@@ -167,18 +157,29 @@ struct ThemeExtensionTests {
 
     @Test("Environment registration values compare by family identity")
     func environmentRegistrationsCompareByFamilyIdentity() {
-        let gradients = ThemeExtensionRegistrations([
-            ThemeExtensionRegistration(Theme.TestGradients.self),
-        ])
-        let sameGradients = ThemeExtensionRegistrations([
-            ThemeExtensionRegistration(Theme.TestGradients.self),
-        ])
-        let units = ThemeExtensionRegistrations([
-            ThemeExtensionRegistration(Theme.Units.self),
-        ])
+        let gradients = ThemeExtensionRegistrations([Theme.TestGradients.self])
+        let sameGradients = ThemeExtensionRegistrations([Theme.TestGradients.self])
+        let otherFamily = ThemeExtensionRegistrations([ReferenceGradients.self])
 
         #expect(gradients == sameGradients)
-        #expect(gradients != units)
+        #expect(gradients != otherFamily)
+    }
+
+    @Test("Families sharing a JSON key select independent modes with value semantics")
+    func selectionsUseTypeIdentity() {
+        var modes = ThemeModes()
+        modes[Theme.TestGradients.self] = "light"
+        modes[ReferenceGradients.self] = "dark"
+
+        var copy = modes
+        copy[Theme.TestGradients.self] = "highContrast"
+        copy[ReferenceGradients.self] = nil
+
+        #expect(modes[Theme.TestGradients.self] == "light")
+        #expect(modes[ReferenceGradients.self] == "dark")
+        #expect(copy[Theme.TestGradients.self] == "highContrast")
+        #expect(copy[ReferenceGradients.self] == nil)
+        #expect(Set([modes, copy]).count == 2)
     }
 
     @Test("Extension overrides replace modes and invalidate cached token data")
@@ -221,7 +222,7 @@ struct ThemeExtensionTests {
                     layoutDirection: .leftToRight,
                     horizontalSizeClass: nil
                 ),
-                extensions: ThemeExtensionRegistrations([ThemeExtensionRegistration(ReferenceGradients.self)]),
+                extensions: ThemeExtensionRegistrations([ReferenceGradients.self]),
                 fontRegistration: .ready
             )
             let proxy = ThemeProxy(snapshot: snapshot)
@@ -342,20 +343,13 @@ private struct ExtensionProbe: View {
 
 private struct TestExtensionModeResolver: ThemeModeResolving {
     func modes(for context: ThemeModeContext) -> ThemeModes {
-        ThemeModes(
-            colors: .init(light: "light", dark: "dark"),
-            fonts: .init(primary: "default"),
-            units: "default",
-            extensions: [
-                ThemeModeAssignment(
-                    Theme.TestGradients.self,
-                    mode: context.colorScheme == .dark ? "dark" : "light"
-                ),
-                ThemeModeAssignment(ReferenceGradients.self, mode: "light"),
-            ]
-        )
+        var modes = ThemeModes()
+        modes[Theme.TestGradients.self] = context.colorScheme == .dark ? "dark" : "light"
+        modes[ReferenceGradients.self] = "light"
+        return modes
     }
 }
+
 nonisolated private enum ReferenceGradients: ThemeExtension {
     typealias Token = ReferenceGradientToken
     static let key = "gradients"

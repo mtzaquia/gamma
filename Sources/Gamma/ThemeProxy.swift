@@ -42,7 +42,7 @@ nonisolated public struct ThemeProxy: DynamicProperty {
     nonisolated struct Snapshot: Sendable {
         let theme: RawTheme
         let modes: ThemeModes
-        let cacheScope: ThemeCacheScope
+        let colorScheme: ColorScheme
 
         init(
             theme: RawTheme,
@@ -53,12 +53,7 @@ nonisolated public struct ThemeProxy: DynamicProperty {
         ) {
             self.theme = theme
             modes = modeTable.modes(for: context)
-            cacheScope = ThemeCacheScope(
-                themeInstanceID: theme.instanceID,
-                overrideHash: theme.overrideHash,
-                resolverID: modeTable.resolverID,
-                context: context
-            )
+            colorScheme = context.colorScheme
             ThemeDiagnostics.validate(
                 theme,
                 modes: modes,
@@ -101,7 +96,7 @@ nonisolated public struct ThemeProxy: DynamicProperty {
 }
 
 nonisolated public extension ThemeProxy {
-    /// Resolves one consumer-defined token alias to its selected mode payload.
+    /// Resolves a consumer-defined alias to its selected mode payload.
     ///
     /// The active ``ThemeModeResolving`` implementation selects the mode name
     /// for each custom family. This method decodes the token and returns that
@@ -114,68 +109,18 @@ nonisolated public extension ThemeProxy {
     func resolve<Scope: ThemeAliasScope>(
         _ alias: Theme.Alias<Scope>
     ) -> Scope.Family.Token.Mode?
-    where Scope.Family: ThemeExtension, Scope.Family.Selection == String {
+    where Scope.Family: ThemeExtension {
         let snapshot = currentSnapshot
 
-        guard let selectedMode = selection(
-            for: Scope.Family.self,
-            alias: alias.rawValue,
-            in: snapshot
-        ) else {
+        guard let name = snapshot.modes[Scope.Family.self], !name.isEmpty else {
+            snapshot.fail(alias, "the resolver did not provide a non-empty mode name")
             return nil
         }
-        guard !selectedMode.isEmpty else {
-            ThemeDiagnostics.resolutionFailure(
-                kind: Scope.Family.key,
-                alias: alias.rawValue,
-                themeInstanceID: snapshot.theme.instanceID,
-                detail: "the resolver selected an empty mode name"
-            )
-            return nil
-        }
-
         do {
-            guard let token = try ThemeExtensionTokenCache.token(
-                alias.rawValue,
-                for: Scope.Family.self,
-                in: snapshot.theme
-            ) else {
-                ThemeDiagnostics.resolutionFailure(
-                    kind: Scope.Family.key,
-                    alias: alias.rawValue,
-                    themeInstanceID: snapshot.theme.instanceID,
-                    detail: "the token does not exist in theme \(snapshot.theme.id)"
-                )
-                return nil
-            }
-
-            if let groupName = Scope.groupName, token.group != groupName {
-                ThemeDiagnostics.resolutionFailure(
-                    kind: Scope.Family.key,
-                    alias: alias.rawValue,
-                    themeInstanceID: snapshot.theme.instanceID,
-                    detail: "the token belongs to group \(token.group.debugDescription), not \(groupName.debugDescription)"
-                )
-                return nil
-            }
-
-            guard let mode = token.modes[selectedMode] else {
-                ThemeDiagnostics.resolutionFailure(
-                    kind: Scope.Family.key,
-                    alias: alias.rawValue,
-                    themeInstanceID: snapshot.theme.instanceID,
-                    detail: "mode \(selectedMode) is missing"
-                )
-                return nil
-            }
-            return mode
+            let raw = try ThemeExtensionTokenCache.token(alias.rawValue, for: Scope.Family.self, in: snapshot.theme)
+            return snapshot.token(raw, for: alias).flatMap { snapshot.mode(name, in: $0, for: alias) }
         } catch {
-            ThemeDiagnostics.resolutionFailure(
-                kind: Scope.Family.key,
-                alias: alias.rawValue,
-                themeInstanceID: snapshot.theme.instanceID,
-                detail: "the payload is invalid: \(themeDecodingDescription(error))"
-            )
+            snapshot.fail(alias, "the payload is invalid: \(themeDecodingDescription(error))")
             return nil
         }
     }
@@ -187,65 +132,13 @@ nonisolated public extension ThemeProxy {
     ///   resolution fails.
     func color<Scope: ThemeAliasScope>(_ alias: Theme.Alias<Scope>) -> Color
     where Scope.Family == Theme.Colors {
-        let key = alias.rawValue
         let snapshot = currentSnapshot
-        let cacheKey = ThemeTokenCacheKey(scope: snapshot.cacheScope, alias: key)
-
-        guard let selectedModes = selection(
-            for: Theme.Colors.self,
-            alias: key,
-            in: snapshot
-        ) else {
-            return fallbackColor(light: .black, dark: .white, cacheKey: cacheKey)
-        }
-
-        guard let rawColor = snapshot.theme.colors[key] else {
-            ThemeDiagnostics.resolutionFailure(
-                kind: Theme.Colors.key,
-                alias: key,
-                themeInstanceID: snapshot.theme.instanceID,
-                detail: "the token does not exist in theme \(snapshot.theme.id)"
-            )
-            return fallbackColor(light: .black, dark: .white, cacheKey: cacheKey)
-        }
-
-        if let groupName = Scope.groupName, rawColor.group != groupName {
-            ThemeDiagnostics.resolutionFailure(
-                kind: Theme.Colors.key,
-                alias: key,
-                themeInstanceID: snapshot.theme.instanceID,
-                detail: "the token belongs to group \(rawColor.group.debugDescription), not \(groupName.debugDescription)"
-            )
-            return fallbackColor(light: .black, dark: .white, cacheKey: cacheKey)
-        }
-
-        if let color = ThemeProxyCache.colorCache[cacheKey] {
-            return color
-        }
-
-        let lightMode = rawColor.modes[selectedModes.light]
-        let darkMode = rawColor.modes[selectedModes.dark]
-
-        if lightMode == nil {
-            ThemeDiagnostics.resolutionFailure(
-                kind: Theme.Colors.key,
-                alias: key,
-                themeInstanceID: snapshot.theme.instanceID,
-                detail: "mode \(selectedModes.light) is missing"
-            )
-        }
-        if darkMode == nil {
-            ThemeDiagnostics.resolutionFailure(
-                kind: Theme.Colors.key,
-                alias: key,
-                themeInstanceID: snapshot.theme.instanceID,
-                detail: "mode \(selectedModes.dark) is missing"
-            )
-        }
-
-        let platformLight = lightMode.flatMap { PlatformColor(hex: $0.hex)?.withAlphaComponent($0.alpha) } ?? .black
-        let platformDark = darkMode.flatMap { PlatformColor(hex: $0.hex)?.withAlphaComponent($0.alpha) } ?? .white
-        return fallbackColor(light: platformLight, dark: platformDark, cacheKey: cacheKey)
+        let token = snapshot.token(snapshot.theme.colors[alias.rawValue], for: alias)
+        let selection = snapshot.modes.colors
+        return ColorPair(
+            light: token.flatMap { snapshot.mode(selection.light, in: $0, for: alias) },
+            dark: token.flatMap { snapshot.mode(selection.dark, in: $0, for: alias) }
+        ).color(for: snapshot.colorScheme)
     }
 
     /// Resolves a font alias to a ``ThemeFont`` for the current layout direction.
@@ -256,78 +149,23 @@ nonisolated public extension ThemeProxy {
     ///   resolution fails.
     func font<Scope: ThemeAliasScope>(_ alias: Theme.Alias<Scope>) -> ThemeFont
     where Scope.Family == Theme.Fonts {
-        let key = alias.rawValue
         let snapshot = currentSnapshot
-        let cacheKey = ThemeTokenCacheKey(scope: snapshot.cacheScope, alias: key)
+        let selection = snapshot.modes.fonts
+        guard let font = snapshot.token(snapshot.theme.fonts[alias.rawValue], for: alias),
+              let primary = snapshot.mode(selection.primary, in: font, for: alias)
+        else { return .fallback }
 
-        guard let selectedModes = selection(
-            for: Theme.Fonts.self,
-            alias: key,
-            in: snapshot
-        ) else {
-            return .fallback
-        }
-
-        guard let rawFont = snapshot.theme.fonts[key] else {
-            ThemeDiagnostics.resolutionFailure(
-                kind: Theme.Fonts.key,
-                alias: key,
-                themeInstanceID: snapshot.theme.instanceID,
-                detail: "the token does not exist in theme \(snapshot.theme.id)"
-            )
-            return .fallback
-        }
-
-        if let groupName = Scope.groupName, rawFont.group != groupName {
-            ThemeDiagnostics.resolutionFailure(
-                kind: Theme.Fonts.key,
-                alias: key,
-                themeInstanceID: snapshot.theme.instanceID,
-                detail: "the token belongs to group \(rawFont.group.debugDescription), not \(groupName.debugDescription)"
-            )
-            return .fallback
-        }
-
-        if let cached = ThemeProxyCache.fontCache[cacheKey] {
-            return cached
-        }
-
-        guard let primaryMode = rawFont.modes[selectedModes.primary] else {
-            ThemeDiagnostics.resolutionFailure(
-                kind: Theme.Fonts.key,
-                alias: key,
-                themeInstanceID: snapshot.theme.instanceID,
-                detail: "primary mode \(selectedModes.primary) is missing"
-            )
-            return .fallback
-        }
-
-        let missingCascades = selectedModes.cascades.filter { rawFont.modes[$0] == nil }
-        if !missingCascades.isEmpty {
-            ThemeDiagnostics.resolutionFailure(
-                kind: Theme.Fonts.key,
-                alias: key,
-                themeInstanceID: snapshot.theme.instanceID,
-                detail: "cascade modes \(missingCascades.joined(separator: ", ")) are missing"
-            )
-        }
-
-        let cascadeFontNames = selectedModes.cascades.compactMap {
-            rawFont.modes[$0]?.fontName
-        }
-
-        let result = ThemeFont(
-            fontName: primaryMode.fontName,
-            cascadeFontNames: cascadeFontNames,
-            fontSize: primaryMode.fontSize,
-            lineHeight: primaryMode.lineHeight,
-            letterSpacing: primaryMode.letterSpacing,
-            textCase: .init(primaryMode.textCase),
-            textStyle: rawFont.textStyle
+        return ThemeFont(
+            fontName: primary.fontName,
+            cascadeFontNames: selection.cascades.compactMap {
+                snapshot.mode($0, in: font, for: alias)?.fontName
+            },
+            fontSize: primary.fontSize,
+            lineHeight: primary.lineHeight,
+            letterSpacing: primary.letterSpacing,
+            textCase: .init(primary.textCase),
+            textStyle: font.textStyle
         )
-
-        ThemeProxyCache.fontCache[cacheKey] = result
-        return result
     }
 
     /// Resolves a unit alias to a `CGFloat` for this platform.
@@ -337,96 +175,79 @@ nonisolated public extension ThemeProxy {
     func unit<Scope: ThemeAliasScope>(_ alias: Theme.Alias<Scope>) -> CGFloat
     where Scope.Family == Theme.Units {
         let snapshot = currentSnapshot
-        let cacheKey = ThemeTokenCacheKey(scope: snapshot.cacheScope, alias: alias.rawValue)
-
-        guard let selectedMode = selection(
-            for: Theme.Units.self,
-            alias: alias.rawValue,
-            in: snapshot
-        ) else {
-            return 0
-        }
-
-        guard let rawUnit = snapshot.theme.units[alias.rawValue] else {
-            ThemeDiagnostics.resolutionFailure(
-                kind: Theme.Units.key,
-                alias: alias.rawValue,
-                themeInstanceID: snapshot.theme.instanceID,
-                detail: "the token does not exist in theme \(snapshot.theme.id)"
-            )
-            return 0
-        }
-
-        if let groupName = Scope.groupName, rawUnit.group != groupName {
-            ThemeDiagnostics.resolutionFailure(
-                kind: Theme.Units.key,
-                alias: alias.rawValue,
-                themeInstanceID: snapshot.theme.instanceID,
-                detail: "the token belongs to group \(rawUnit.group.debugDescription), not \(groupName.debugDescription)"
-            )
-            return 0
-        }
-
-        if let cached = ThemeProxyCache.unitCache[cacheKey] {
-            return cached
-        }
-
-        guard let result = rawUnit.modes[selectedMode] else {
-            ThemeDiagnostics.resolutionFailure(
-                kind: Theme.Units.key,
-                alias: alias.rawValue,
-                themeInstanceID: snapshot.theme.instanceID,
-                detail: "mode \(selectedMode) is missing"
-            )
-            return 0
-        }
-
-        ThemeProxyCache.unitCache[cacheKey] = result
-        return result
+        guard let unit = snapshot.token(snapshot.theme.units[alias.rawValue], for: alias) else { return 0 }
+        return snapshot.mode(snapshot.modes.units, in: unit, for: alias) ?? 0
     }
+}
 
-    private func fallbackColor(
-        light: PlatformColor,
-        dark: PlatformColor,
-        cacheKey: ThemeTokenCacheKey
-    ) -> Color {
-#if os(watchOS)
-        let result = Color(uiColor: cacheKey.scope.context.colorScheme == .dark ? dark : light)
-#elseif canImport(UIKit)
-        let uiColor = UIColor { @Sendable trait in // @Sendable prevents a crash in SwiftUI.AsyncRenderer.
-            switch trait.userInterfaceStyle {
-            case .dark: dark
-            default: light
-            }
-        }
-
-        let result = Color(uiColor: uiColor)
-#elseif canImport(AppKit)
-        let nsColor = NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-        }
-
-        let result = Color(nsColor: nsColor)
-#endif
-        ThemeProxyCache.colorCache[cacheKey] = result
-        return result
-    }
-
-    private func selection<Extension: ThemeExtension>(
-        for _: Extension.Type,
-        alias: String,
-        in snapshot: Snapshot
-    ) -> Extension.Selection? {
-        guard let selection = snapshot.modes[Extension.self] else {
-            ThemeDiagnostics.resolutionFailure(
-                kind: Extension.key,
-                alias: alias,
-                themeInstanceID: snapshot.theme.instanceID,
-                detail: "the resolver did not provide a selection"
-            )
+nonisolated private extension ThemeProxy.Snapshot {
+    func token<Scope>(
+        _ raw: Scope.Family.Token?,
+        for alias: Theme.Alias<Scope>
+    ) -> Scope.Family.Token? {
+        guard let raw else {
+            fail(alias, "the token does not exist in theme \(theme.id)")
             return nil
         }
-        return selection
+        if let group = Scope.groupName, raw.group != group {
+            fail(alias, "the token belongs to group \(raw.group.debugDescription), not \(group.debugDescription)")
+            return nil
+        }
+        return raw
+    }
+
+    func mode<Scope>(
+        _ name: String,
+        in token: Scope.Family.Token,
+        for alias: Theme.Alias<Scope>
+    ) -> Scope.Family.Token.Mode? {
+        guard let value = token.modes[name] else {
+            fail(alias, "mode \(name) is missing")
+            return nil
+        }
+        return value
+    }
+
+    func fail<Scope>(_ alias: Theme.Alias<Scope>, _ detail: String) {
+        ThemeDiagnostics.resolutionFailure(
+            kind: Scope.Family.key, alias: alias.rawValue, themeInstanceID: theme.instanceID, detail: detail
+        )
+    }
+}
+
+/// A dynamic color depends only on the two selected values.
+nonisolated private struct ColorPair: Hashable, Sendable {
+    let light: RawColor.Mode?
+    let dark: RawColor.Mode?
+
+#if !os(watchOS)
+    private static let cache = BoundedCache<Self, Color>(countLimit: 256)
+#endif
+
+    func color(for scheme: ColorScheme) -> Color {
+#if os(watchOS)
+        let chosen = scheme == .dark ? dark : light
+        return Color(uiColor: chosen.flatMap(platformColor) ?? (scheme == .dark ? .white : .black))
+#else
+        if let cached = Self.cache[self] { return cached }
+        let light = light.flatMap(platformColor) ?? .black
+        let dark = dark.flatMap(platformColor) ?? .white
+#if canImport(UIKit)
+        let color = Color(uiColor: UIColor { @Sendable trait in
+            trait.userInterfaceStyle == .dark ? dark : light
+        })
+#elseif canImport(AppKit)
+        let color = Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        })
+#endif
+        Self.cache[self] = color
+        return color
+#endif
+    }
+
+    private func platformColor(_ mode: RawColor.Mode) -> PlatformColor? {
+        PlatformColor(hex: mode.hex)?.withAlphaComponent(mode.alpha)
     }
 }
 

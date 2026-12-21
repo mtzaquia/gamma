@@ -112,15 +112,29 @@ struct PublicAPIContractTests {
         #expect(Theme.Colors.groupName == nil)
     }
 
+    @Test("Resolvers can customize one family while keeping the standard defaults")
+    func customizeModes() {
+        var modes = ThemeModes(units: "regular")
+        #expect(modes.colors == .init(light: "light", dark: "dark"))
+        #expect(modes.fonts == .init(primary: "default"))
+        #expect(modes.units == "regular")
+        #expect(modes[Theme.TestGradients.self] == nil)
+
+        modes[Theme.TestGradients.self] = "day"
+        modes.units = "compact"
+        #expect(modes[Theme.TestGradients.self] == "day")
+        #expect(modes.units == "compact")
+    }
+
     @Test("Mode initializer stores built-in family selections")
     func modeInitializerStoresBuiltInFamilies() {
         let colors = ThemeColorModeSelection(light: "day", dark: "night")
         let fonts = ThemeFontModeSelection(primary: "latin", cascades: ["arabic"])
         let modes = ThemeModes(colors: colors, fonts: fonts, units: "compact")
 
-        #expect(modes[Theme.Colors.self] == colors)
-        #expect(modes[Theme.Fonts.self] == fonts)
-        #expect(modes[Theme.Units.self] == "compact")
+        #expect(modes.colors == colors)
+        #expect(modes.fonts == fonts)
+        #expect(modes.units == "compact")
     }
 
 }

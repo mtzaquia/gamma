@@ -133,7 +133,7 @@ struct ThemeResourceModifierTests {
             .theme(
                 ThemeResource(fileName: "Alternate.theme.json"), bundle: .module,
                 modeResolver: ResourceModeResolver(alternate: true),
-                extensions: [ThemeExtensionRegistration(ResourceExtras.self)]
+                extensions: [ResourceExtras.self]
             )
             .environment(\.theme, inherited)
             .environment(\.themeFontRegistration, .init(revision: 7, isPending: true))
@@ -290,7 +290,7 @@ private struct ResourceSwitchingView: View {
                 ThemeResource(fileName: model.alternate ? "Alternate.theme.json" : "Modifier.theme.json"),
                 bundle: .module,
                 modeResolver: ResourceModeResolver(alternate: model.alternate, otherUnitMode: model.otherUnitMode),
-                extensions: model.alternate ? [ThemeExtensionRegistration(ResourceExtras.self)] : [],
+                extensions: model.alternate ? [ResourceExtras.self] : [],
                 fontURLs: fontURLs
             )
     }
@@ -302,12 +302,14 @@ private struct ResourceModeResolver: ThemeModeResolving {
     var cacheIdentity: AnyHashable { [alternate, otherUnitMode] }
 
     func modes(for _: ThemeModeContext) -> ThemeModes {
-        ThemeModes(
-            colors: alternate ? .init(light: "alternate", dark: "alternate") : .init(light: "light", dark: "dark"),
-            fonts: .init(primary: alternate ? "alternate" : "default"),
-            units: alternate ? (otherUnitMode ? "other" : "alternate") : "default",
-            extensions: alternate ? [.init(ResourceExtras.self, mode: "alternate")] : []
+        guard alternate else { return ThemeModes() }
+        var modes = ThemeModes(
+            colors: .init(light: "alternate", dark: "alternate"),
+            fonts: .init(primary: "alternate"),
+            units: otherUnitMode ? "other" : "alternate"
         )
+        modes[ResourceExtras.self] = "alternate"
+        return modes
     }
 }
 

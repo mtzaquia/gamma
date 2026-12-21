@@ -23,20 +23,6 @@
 import SwiftUI
 import os
 
-/// Identifies one installed theme and resolver context without coupling cache
-/// entries to the mode names returned by that resolver.
-nonisolated struct ThemeCacheScope: Hashable, Sendable {
-    let themeInstanceID: UUID
-    let overrideHash: Int
-    let resolverID: UUID?
-    let context: ThemeModeContext
-}
-
-nonisolated struct ThemeTokenCacheKey: Hashable, Sendable {
-    let scope: ThemeCacheScope
-    let alias: String
-}
-
 /// Includes the text style because each style has its own Dynamic Type curve.
 nonisolated struct ThemeFontCacheKey: Hashable, Sendable {
     let fontName: String
@@ -67,19 +53,21 @@ nonisolated struct ThemeFontCacheKey: Hashable, Sendable {
 /// explicit bound instead of retaining every theme and override ever observed.
 nonisolated final class BoundedCache<Key: Hashable & Sendable, Value: Sendable>: Sendable {
     private struct State: Sendable {
-        var storage: [Key: Value] = [:]
-        var recency: [Key] = []
+        var entries: [Key: (value: Value, lastUse: UInt64)] = [:]
+        var clock: UInt64 = 0
 
-        mutating func markRecentlyUsed(_ key: Key) {
-            recency.removeAll { $0 == key }
-            recency.append(key)
+        mutating func lookup(_ key: Key) -> Value? {
+            clock &+= 1
+            entries[key]?.lastUse = clock
+            return entries[key]?.value
         }
 
-        mutating func insert(_ value: Value, for key: Key, limit: Int) {
-            storage[key] = value
-            markRecentlyUsed(key)
-            if storage.count > limit {
-                storage.removeValue(forKey: recency.removeFirst())
+        mutating func store(_ value: Value?, for key: Key, limit: Int) {
+            clock &+= 1
+            entries[key] = value.map { ($0, clock) }
+            if entries.count > limit,
+               let oldest = entries.min(by: { $0.value.lastUse < $1.value.lastUse }) {
+                entries.removeValue(forKey: oldest.key)
             }
         }
     }
@@ -97,56 +85,32 @@ nonisolated final class BoundedCache<Key: Hashable & Sendable, Value: Sendable>:
     deinit {}
 
     subscript(key: Key) -> Value? {
-        get {
-            state.withLock { state in
-                guard let value = state.storage[key] else { return nil }
-                state.markRecentlyUsed(key)
-                return value
-            }
-        }
-        set {
-            state.withLock { state in
-                if let newValue {
-                    state.insert(newValue, for: key, limit: countLimit)
-                } else {
-                    state.storage.removeValue(forKey: key)
-                    state.recency.removeAll { $0 == key }
-                }
-            }
-        }
+        get { state.withLock { $0.lookup(key) } }
+        set { state.withLock { $0.store(newValue, for: key, limit: countLimit) } }
     }
 
     /// Makes lookup and creation atomic with respect to cache invalidation.
     func value(for key: Key, create: @Sendable () -> Value) -> Value {
         state.withLock { state in
-            if let value = state.storage[key] {
-                state.markRecentlyUsed(key)
-                return value
-            }
-
+            if let value = state.lookup(key) { return value }
             let value = create()
-            state.insert(value, for: key, limit: countLimit)
+            state.store(value, for: key, limit: countLimit)
             return value
         }
     }
 
-    var count: Int { state.withLock { $0.storage.count } }
+    var count: Int { state.withLock { $0.entries.count } }
 
     func removeAll(where shouldRemove: @Sendable (Key) -> Bool) {
         state.withLock { state in
-            state.recency.removeAll { key in
-                guard shouldRemove(key) else { return false }
-                state.storage.removeValue(forKey: key)
-                return true
+            for key in state.entries.keys.filter(shouldRemove) {
+                state.entries.removeValue(forKey: key)
             }
         }
     }
 }
 
 nonisolated enum ThemeProxyCache {
-    static let colorCache = BoundedCache<ThemeTokenCacheKey, Color>(countLimit: 256)
-    static let fontCache = BoundedCache<ThemeTokenCacheKey, ThemeFont>(countLimit: 256)
-    static let unitCache = BoundedCache<ThemeTokenCacheKey, CGFloat>(countLimit: 512)
 #if canImport(UIKit)
     static let uiFontCache = BoundedCache<ThemeFontCacheKey, UIFont>(countLimit: 256)
 #endif

@@ -60,7 +60,7 @@ struct ThemeRenderingIsolationTests {
         )
 
         #expect(environment.theme == .empty)
-        #expect(environment.themeModeTable.modes(for: context)[Theme.Units.self] == "default")
+        #expect(environment.themeModeTable.modes(for: context).units == "default")
         #expect(environment.themeExtensions.count == 0)
         #expect(!environment.themeFontRegistration.isPending)
         #expect(environment.themeFontLineHeight == nil)
@@ -75,8 +75,8 @@ struct ThemeRenderingIsolationTests {
             extensions: environment.themeExtensions,
             fontRegistration: environment.themeFontRegistration
         )
-        #expect(snapshot.cacheScope.resolverID == modeTable.resolverID)
-        #expect(snapshot.modes[Theme.Fonts.self]?.primary == "default")
+        #expect(snapshot.modes == modeTable.modes(for: context))
+        #expect(snapshot.modes.fonts.primary == "default")
         #expect(theme.validationIssues(modes: snapshot.modes).isEmpty)
 
         let proxy = ThemeProxy(snapshot: snapshot)

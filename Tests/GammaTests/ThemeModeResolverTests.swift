@@ -40,12 +40,10 @@ struct ThemeModeResolverTests {
             )
         )
 
-        #expect(
-            modes[Theme.Colors.self]
-                == ThemeColorModeSelection(light: "light", dark: "dark")
-        )
-        #expect(modes[Theme.Fonts.self] == ThemeFontModeSelection(primary: "default"))
-        #expect(modes[Theme.Units.self] == "default")
+        #expect(modes.colors == ThemeColorModeSelection(light: "light", dark: "dark"))
+        #expect(ThemeModeResolution().table(for: DefaultThemeModeResolver()) == .standard)
+        #expect(modes.fonts == ThemeFontModeSelection(primary: "default"))
+        #expect(modes.units == "default")
     }
 
     @Test("Default font and unit modes do not vary with resolver context")
@@ -58,8 +56,8 @@ struct ThemeModeResolverTests {
             )
         )
 
-        #expect(modes[Theme.Fonts.self] == ThemeFontModeSelection(primary: "default"))
-        #expect(modes[Theme.Units.self] == "default")
+        #expect(modes.fonts == ThemeFontModeSelection(primary: "default"))
+        #expect(modes.units == "default")
     }
 
     @Test("Custom resolver can use horizontal size class")
@@ -81,8 +79,8 @@ struct ThemeModeResolverTests {
             )
         )
 
-        #expect(compactModes[Theme.Units.self] == "compact")
-        #expect(regularModes[Theme.Units.self] == "regular")
+        #expect(compactModes.units == "compact")
+        #expect(regularModes.units == "regular")
     }
 
     @Test("Custom family modes are selected dynamically by typed family")
@@ -147,37 +145,6 @@ struct ThemeModeResolverTests {
         #expect(first.resolverID != updated.resolverID)
         #expect(first.modes(for: context) != updated.modes(for: context))
         #expect(updated.modes(for: context) == updatedResolver.modes(for: context))
-    }
-
-    @Test("Token cache scope follows the theme, resolver identity, and environment")
-    func cacheScopeTracksResolutionInputs() {
-        let themeID = UUID()
-        let resolverID = UUID()
-
-        func scope(
-            theme: UUID = themeID,
-            resolver: UUID = resolverID,
-            appearance: ColorScheme = .light,
-            sizeClass: UserInterfaceSizeClass = .compact
-        ) -> ThemeCacheScope {
-            ThemeCacheScope(
-                themeInstanceID: theme,
-                overrideHash: 0,
-                resolverID: resolver,
-                context: ThemeModeContext(
-                    colorScheme: appearance,
-                    layoutDirection: .leftToRight,
-                    horizontalSizeClass: sizeClass
-                )
-            )
-        }
-
-        #expect(scope() != scope(sizeClass: .regular))
-        #expect(scope() != scope(appearance: .dark))
-        #expect(scope() != scope(theme: UUID()))
-        #expect(scope() != scope(resolver: UUID()))
-        #expect(ThemeTokenCacheKey(scope: scope(), alias: "background")
-            == ThemeTokenCacheKey(scope: scope(), alias: "background"))
     }
 
 #if canImport(UIKit)
@@ -296,21 +263,10 @@ private struct ResponsiveModeResolver: ThemeModeResolving {
 
 private struct ExtensionModeResolver: ThemeModeResolving {
     func modes(for context: ThemeModeContext) -> ThemeModes {
-        ThemeModes(
-            colors: .init(light: "light", dark: "dark"),
-            fonts: .init(primary: "default"),
-            units: "default",
-            extensions: [
-                ThemeModeAssignment(
-                    Theme.TestGradients.self,
-                    mode: context.colorScheme == .dark ? "night" : "day"
-                ),
-                ThemeModeAssignment(
-                    TestMotion.self,
-                    mode: context.horizontalSizeClass == .compact ? "reduced" : "expressive"
-                ),
-            ]
-        )
+        var modes = ThemeModes()
+        modes[Theme.TestGradients.self] = context.colorScheme == .dark ? "night" : "day"
+        modes[TestMotion.self] = context.horizontalSizeClass == .compact ? "reduced" : "expressive"
+        return modes
     }
 }
 

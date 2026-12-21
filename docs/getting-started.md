@@ -4,13 +4,15 @@ At runtime, Gamma has three moving parts: a decoded `RawTheme`, a mode resolver,
 
 ## Add the package
 
-Add Gamma to the app target. For a Swift package target, include the library and build plugin together:
+The dependency below uses the stable 2.x release. To try the [unreleased Gamma 3 API](../CHANGELOG.md), add this checkout as a local package in Xcode or use `.package(path: "../Gamma")` in SwiftPM. Adjust the path to your checkout.
+
+Include the library and build plugin together in the app target.
 
 ```swift
 dependencies: [
   .package(
     url: "https://github.com/mtzaquia/gamma.git",
-    from: "2.0.0"
+    from: "2.1.2"
   ),
 ],
 targets: [
@@ -29,7 +31,7 @@ targets: [
 ]
 ```
 
-For an Xcode app target, add `https://github.com/mtzaquia/gamma.git` from `2.0.0`, then:
+For an Xcode app target, add `https://github.com/mtzaquia/gamma.git` from `2.1.2`, then:
 
 1. Add the `Gamma` library product to the target.
 2. Add the theme file with target membership enabled so it is copied into the app bundle.
@@ -170,7 +172,7 @@ This contract check applies to files visible to the generator. If a theme exists
 
 ## Isolation and platform boundary
 
-The `Gamma` SwiftUI target uses main-actor isolation by default, matching view and environment lifecycle on iOS and macOS. The shared schema target and code generator are platform-neutral. `RawTheme` and its raw token values are `Sendable`, so server JSON can be decoded and schema-validated away from the UI actor before the resulting value is installed. `ThemeOverrides` is also `Sendable` and belongs to the cross-platform runtime target. Mode resolution runs on the main actor during SwiftUI's environment update, so an ordinary application `struct` can conform without concurrency annotations.
+The `Gamma` SwiftUI target uses main-actor isolation by default, matching view and environment lifecycle on iOS and macOS. The shared schema target and code generator are platform-neutral. `RawTheme` and its raw token values are `Sendable`, so server JSON can be decoded and schema-validated away from the UI actor before the resulting value is installed. `ThemeOverrides` is also `Sendable` and belongs to the cross-platform runtime target. Gamma evaluates custom mode resolvers on the main actor. SwiftUI can read the resulting mode table off the main actor during rendering.
 
 Host `swift test` exercises the schema, generator, and platform-independent runtime contracts on macOS. Runtime tests that depend on UIKit or an iOS window lifecycle execute against an iOS Simulator.
 

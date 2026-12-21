@@ -1,0 +1,39 @@
+# Gamma 3 (unreleased)
+
+## Migrating from 2.x
+
+The theme JSON and generated aliases stay the same. Apps using the standard resolver and the built-in `color(_:)`, `font(_:)`, and `unit(_:)` methods can keep those calls.
+
+`ThemeModes()` selects `light` and `dark` colors, `default` fonts without cascades, and `default` units. Supply just the properties that differ. A custom family needs both a mode selection and a registration for installation checks.
+
+```swift
+struct AppModes: ThemeModeResolving {
+  func modes(for context: ThemeModeContext) -> ThemeModes {
+    var modes = ThemeModes(
+      units: context.horizontalSizeClass == .regular ? "regular" : "compact"
+    )
+    modes[Theme.Gradients.self] = context.colorScheme == .dark ? "night" : "day"
+    return modes
+  }
+}
+
+AppRoot()
+  .theme(.app, modeResolver: AppModes(), extensions: [Theme.Gradients.self])
+```
+
+| Gamma 2 | Gamma 3 |
+| --- | --- |
+| `modes[Theme.Colors.self]`, `modes[Theme.Fonts.self]`, `modes[Theme.Units.self]` | Read or write `modes.colors`, `modes.fonts`, and `modes.units` directly. Remove optional unwrapping. |
+| `ThemeModes(..., extensions: [ThemeModeAssignment(Theme.Gradients.self, mode: "day")])` | Create `var modes = ThemeModes(...)` and assign `modes[Theme.Gradients.self] = "day"`. Assigning `nil` removes the selection. |
+| `extensions: [ThemeExtensionRegistration(Theme.Gradients.self)]` | Pass `extensions: [Theme.Gradients.self]` to the theme modifier. Stored registration arrays use `[any ThemeExtension.Type]`. |
+| `ThemeExtension.Selection` | Custom selections use `String`. Remove the associated type and any `Selection == String` constraints. The decoded payload remains `Token.Mode`. |
+| Generic helpers using `ThemeExtension` for all families | Use `ThemeTokenFamily` for shared code. Keep `ThemeExtension` for custom families. |
+| `theme.resolve(unitAlias)` | Use `theme.unit(unitAlias)`. It returns a nonoptional `CGFloat` with a fallback of `0` on failure in Release. `resolve(_:)` accepts only custom families. |
+
+See [Mode resolution](docs/modes.md) and [Theme extensions](docs/theme-extensions.md) for complete examples.
+
+## Resolution and caching
+
+- Gamma reads units directly and caches dynamic colors by both selected color values. A rejected alias from the wrong group no longer affects valid color reads.
+- Gamma caches parsed text styles and concrete fonts separately. The standard resolver skips computing twelve identical selections.
+- Validation reports empty font cascade names with their index in the resolver output.

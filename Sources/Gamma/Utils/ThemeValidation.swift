@@ -29,89 +29,70 @@ package typealias ThemeValidationIssue = GammaSchema.ThemeValidationIssue
 nonisolated extension RawTheme {
     func validationIssues(
         modes: ThemeModes? = nil,
-        extensions: [ThemeExtensionRegistration] = [],
+        extensions: [any ThemeExtension.Type] = [],
         validatesFontAvailability: Bool = true
     ) -> [ThemeValidationIssue] {
         var issues = schemaValidationIssues()
         issues.append(contentsOf: extensions.flatMap {
-            $0.validationIssues(in: self, modes: modes)
+            extensionValidationIssues(for: $0, modes: modes)
         })
 
         guard let modes else {
             return issues.sortedForDiagnostics()
         }
 
-        let colorSelection = modes[Theme.Colors.self]
-        let fontSelection = modes[Theme.Fonts.self]
-        let unitSelection = modes[Theme.Units.self]
+        let colorSelection = modes.colors
+        let fontSelection = modes.fonts
+        let unitSelection = modes.units
 
-        if let colorSelection {
-            if colorSelection.light.isEmpty {
-                issues.append(.init(path: "resolver.colors.light", message: "mode name must not be empty"))
+        func requireName(_ name: String, at path: String) {
+            if name.isEmpty {
+                issues.append(.init(path: path, message: "mode name must not be empty"))
             }
-            if colorSelection.dark.isEmpty {
-                issues.append(.init(path: "resolver.colors.dark", message: "mode name must not be empty"))
-            }
-        } else {
-            issues.append(.init(path: "resolver.colors", message: "mode selection is required"))
+        }
+        requireName(colorSelection.light, at: "resolver.colors.light")
+        requireName(colorSelection.dark, at: "resolver.colors.dark")
+        requireName(fontSelection.primary, at: "resolver.fonts.primary")
+        requireName(unitSelection, at: "resolver.units")
+        for (index, name) in fontSelection.cascades.enumerated() {
+            requireName(name, at: "resolver.fonts.cascades[\(index)]")
         }
 
-        if let fontSelection {
-            if fontSelection.primary.isEmpty {
-                issues.append(.init(path: "resolver.fonts.primary", message: "mode name must not be empty"))
-            }
-        } else {
-            issues.append(.init(path: "resolver.fonts", message: "mode selection is required"))
-        }
-
-        if let unitSelection {
-            if unitSelection.isEmpty {
-                issues.append(.init(path: "resolver.units", message: "mode name must not be empty"))
-            }
-        } else {
-            issues.append(.init(path: "resolver.units", message: "mode selection is required"))
-        }
-
-        if let colorSelection {
-            for (token, color) in colors {
-                for mode in Set([colorSelection.light, colorSelection.dark]) where !mode.isEmpty {
-                    if color.modes[mode] == nil {
-                        issues.append(.init(path: "colors.\(token).modes.\(mode)", message: "mode selected by the resolver is missing"))
-                    }
+        let colorModes = Set([colorSelection.light, colorSelection.dark]).subtracting([""])
+        let fontModes = Set([fontSelection.primary] + fontSelection.cascades).subtracting([""])
+        for (token, color) in colors {
+            for mode in colorModes {
+                if color.modes[mode] == nil {
+                    issues.append(.init(path: "colors.\(token).modes.\(mode)", message: "mode selected by the resolver is missing"))
                 }
             }
         }
 
-        if let fontSelection {
-            for (token, font) in fonts {
-                let modes = [fontSelection.primary] + fontSelection.cascades
-                for mode in Set(modes) where !mode.isEmpty {
-                    guard let value = font.modes[mode] else {
-                        issues.append(.init(path: "fonts.\(token).modes.\(mode)", message: "mode selected by the resolver is missing"))
-                        continue
-                    }
+        for (token, font) in fonts {
+            for mode in fontModes {
+                guard let value = font.modes[mode] else {
+                    issues.append(.init(path: "fonts.\(token).modes.\(mode)", message: "mode selected by the resolver is missing"))
+                    continue
+                }
 
-                    if validatesFontAvailability,
-                       !PlatformFontAvailabilityBackend().isFontAvailable(
-                        named: value.fontName,
-                        size: value.fontSize
-                    ) {
-                        issues.append(.init(
-                            path: "fonts.\(token).modes.\(mode).fontName",
-                            message: "PostScript name \(value.fontName.inspecting) is not available to this process"
-                        ))
-                    }
+                if validatesFontAvailability,
+                   !PlatformFontAvailabilityBackend().isFontAvailable(
+                    named: value.fontName,
+                    size: value.fontSize
+                ) {
+                    issues.append(.init(
+                        path: "fonts.\(token).modes.\(mode).fontName",
+                        message: "PostScript name \(value.fontName.inspecting) is not available to this process"
+                    ))
                 }
             }
         }
 
-        if let unitSelection, !unitSelection.isEmpty {
-            for (token, unit) in units where unit.modes[unitSelection] == nil {
-                issues.append(.init(
-                    path: "units.\(token).modes.\(unitSelection)",
-                    message: "mode selected by the resolver is missing"
-                ))
-            }
+        for (token, unit) in units where !unitSelection.isEmpty && unit.modes[unitSelection] == nil {
+            issues.append(.init(
+                path: "units.\(token).modes.\(unitSelection)",
+                message: "mode selected by the resolver is missing"
+            ))
         }
 
         return issues.sortedForDiagnostics()
@@ -125,7 +106,7 @@ nonisolated enum ThemeDiagnostics {
     static func validate(
         _ theme: RawTheme,
         modes: ThemeModes,
-        extensions: [ThemeExtensionRegistration] = [],
+        extensions: [any ThemeExtension.Type] = [],
         additionalIssues: [ThemeValidationIssue] = [],
         isOverride: Bool = false,
         validatesFontAvailability: Bool = true
@@ -225,11 +206,11 @@ nonisolated enum ThemeDiagnostics {
     private static func validationKey(
         theme: RawTheme,
         modes: ThemeModes,
-        extensions: [ThemeExtensionRegistration],
+        extensions: [any ThemeExtension.Type],
         validatesFontAvailability: Bool
     ) -> String {
         let extensionIdentity = extensions
-            .map { "\($0.identifier)" }
+            .map { "\(ObjectIdentifier($0))" }
             .sorted()
             .joined(separator: ",")
         return "validation|\(theme.instanceID)|\(theme.overrideHash)"

@@ -78,95 +78,53 @@ nonisolated public struct ThemeFontModeSelection: Hashable, Sendable {
     }
 }
 
-/// One type-safe mode assignment for a token family.
+/// The mode names selected for one SwiftUI environment.
 ///
-/// Use assignments for consumer-defined families passed to
-/// ``ThemeModes/init(colors:fonts:units:extensions:)``. The family determines
-/// the required mode-selection type.
-nonisolated public struct ThemeModeAssignment: Hashable, Sendable {
-    fileprivate let familyIdentifier: ObjectIdentifier
-    fileprivate let selection: AnyThemeModeSelection
-
-    /// Creates an assignment for a built-in or consumer-defined token family.
-    ///
-    /// - Parameters:
-    ///   - family: The family that will resolve using this mode selection.
-    ///   - mode: The family-specific selection to store.
-    public init<Family: ThemeExtension>(
-        _ family: Family.Type,
-        mode: Family.Selection
-    ) {
-        familyIdentifier = ObjectIdentifier(family)
-        selection = AnyThemeModeSelection(mode)
-    }
-}
-
-/// The complete mode selection for one SwiftUI environment.
+/// Start with the standard modes and change only the families that vary.
+/// Assign custom modes by family type, for example
+/// `modes[Theme.Gradients.self] = "day"`.
 nonisolated public struct ThemeModes: Hashable, Sendable {
-    private let selections: [ObjectIdentifier: AnyThemeModeSelection]
+    /// The pair used to construct dynamic colors.
+    public var colors: ThemeColorModeSelection
 
-    /// Creates a complete selection for the built-in families and any extensions.
-    ///
-    /// When `extensions` contains more than one assignment for the same family,
-    /// the last assignment wins.
+    /// The primary font mode and ordered cascade modes.
+    public var fonts: ThemeFontModeSelection
+
+    /// The mode used for numeric units.
+    public var units: String
+
+    private var custom: [ObjectIdentifier: String] = [:]
+
+    /// Creates a selection with no custom modes.
     ///
     /// - Parameters:
-    ///   - colors: The light and dark color modes.
-    ///   - fonts: The primary and cascade font modes.
-    ///   - units: The selected numeric-unit mode.
-    ///   - extensions: Mode assignments for consumer-defined token families.
+    ///   - colors: Defaults to `light` and `dark`.
+    ///   - fonts: Defaults to `default` without cascades.
+    ///   - units: Defaults to `default`.
     public init(
-        colors: ThemeColorModeSelection,
-        fonts: ThemeFontModeSelection,
-        units: String,
-        extensions: [ThemeModeAssignment] = []
+        colors: ThemeColorModeSelection = .init(light: "light", dark: "dark"),
+        fonts: ThemeFontModeSelection = .init(primary: "default"),
+        units: String = "default"
     ) {
-        var selections = [
-            ObjectIdentifier(Theme.Colors.self): AnyThemeModeSelection(colors),
-            ObjectIdentifier(Theme.Fonts.self): AnyThemeModeSelection(fonts),
-            ObjectIdentifier(Theme.Units.self): AnyThemeModeSelection(units),
-        ]
-        for assignment in extensions {
-            selections[assignment.familyIdentifier] = assignment.selection
-        }
-        self.selections = selections
+        self.colors = colors
+        self.fonts = fonts
+        self.units = units
     }
 
-    /// The resolver selection for a built-in or consumer-defined token family.
+    /// The selected mode for a custom family, or `nil` if none is set.
     ///
-    /// A family without an assignment returns `nil`. Resolver implementations
-    /// provide custom family selections through
-    /// ``init(colors:fonts:units:extensions:)``; resolution code uses this
-    /// subscript to recover the family-specific selection type.
-    public subscript<Family: ThemeExtension>(
-        _ family: Family.Type
-    ) -> Family.Selection? {
-        selections[ObjectIdentifier(family)]?.value.base as? Family.Selection
+    /// Assigning `nil` removes the selection. Each registered family requires
+    /// a nonempty mode name that exists on every token in that family.
+    public subscript<Family: ThemeExtension>(_ family: Family.Type) -> String? {
+        get { custom[ObjectIdentifier(family)] }
+        set { custom[ObjectIdentifier(family)] = newValue }
     }
 }
-
-/// `AnyHashable` predates `Sendable`; values entering this box are constrained
-/// to `Hashable & Sendable` by ``ThemeModeAssignment`` and ``ThemeModes``.
-nonisolated private struct AnyThemeModeSelection: Hashable, @unchecked Sendable {
-    let value: AnyHashable
-
-    init<Value: Hashable & Sendable>(_ value: Value) {
-        self.value = AnyHashable(value)
-    }
-}
-
-nonisolated private let standardThemeModes = ThemeModes(
-    colors: ThemeColorModeSelection(light: "light", dark: "dark"),
-    fonts: ThemeFontModeSelection(primary: "default"),
-    units: "default"
-)
 
 /// Selects the raw theme modes to use for a SwiftUI environment.
 ///
-/// Gamma evaluates the supported SwiftUI contexts on the main actor when
-/// installing a resolver and when its cache identity changes. Return built-in
-/// modes through ``ThemeModes`` and add custom families through
-/// ``ThemeModeAssignment``.
+/// Gamma evaluates the supported SwiftUI contexts on the main actor during
+/// installation and whenever the resolver's cache identity changes.
 @MainActor public protocol ThemeModeResolving {
     /// Identifies state that can change the modes returned for the same context.
     /// Stateless resolvers use the default type identity. A stateful resolver
@@ -194,7 +152,7 @@ public struct DefaultThemeModeResolver: ThemeModeResolving {
 
     /// Selects `light` and `dark` colors plus `default` fonts and units.
     public func modes(for _: ThemeModeContext) -> ThemeModes {
-        standardThemeModes
+        ThemeModes()
     }
 }
 
@@ -206,7 +164,7 @@ nonisolated struct ThemeModeTable: Equatable, Sendable {
     fileprivate let selections: [ThemeModeContext: ThemeModes]
 
     func modes(for context: ThemeModeContext) -> ThemeModes {
-        selections[context] ?? standardThemeModes
+        selections[context] ?? ThemeModes()
     }
 }
 
@@ -217,6 +175,7 @@ final class ThemeModeResolution {
     private var cached: (identity: ThemeModeResolverIdentity, table: ThemeModeTable)?
 
     func table<Resolver: ThemeModeResolving>(for resolver: Resolver) -> ThemeModeTable {
+        if Resolver.self == DefaultThemeModeResolver.self { return .standard }
         let identity = ThemeModeResolverIdentity(
             type: ObjectIdentifier(Resolver.self),
             state: resolver.cacheIdentity

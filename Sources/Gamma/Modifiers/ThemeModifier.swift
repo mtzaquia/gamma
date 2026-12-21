@@ -72,7 +72,7 @@ public extension View {
         _ resource: ThemeResource,
         bundle: Bundle = .main,
         modeResolver: ModeResolver,
-        extensions: [ThemeExtensionRegistration] = [],
+        extensions: [any ThemeExtension.Type] = [],
         fontURLs: [URL] = []
     ) -> some View {
         ThemeInstallationView(
@@ -120,7 +120,7 @@ public extension View {
     func theme<ModeResolver: ThemeModeResolving>(
         _ rawTheme: RawTheme,
         modeResolver: ModeResolver,
-        extensions: [ThemeExtensionRegistration] = [],
+        extensions: [any ThemeExtension.Type] = [],
         fontURLs: [URL] = []
     ) -> some View {
         ThemeInstallationView(
@@ -151,7 +151,7 @@ private struct ThemeInstallationView<Content: View, ModeResolver: ThemeModeResol
             source: source.id,
             fontURLs: fontURLs,
             resolverID: modeTable.resolverID,
-            extensions: extensions.values.map(\.identifier)
+            extensions: extensions.identifiers
         )
         let fontRegistration = ThemeFontRegistrationContext(
             revision: fontRegistrationRevision,
@@ -184,7 +184,7 @@ private struct ThemeInstallationView<Content: View, ModeResolver: ThemeModeResol
         content: Content,
         source: ThemeInstallationSource,
         modeResolver: ModeResolver,
-        extensions: [ThemeExtensionRegistration],
+        extensions: [any ThemeExtension.Type],
         fontURLs: [URL]
     ) {
         self.content = content

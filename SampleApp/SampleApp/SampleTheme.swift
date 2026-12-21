@@ -44,18 +44,14 @@ enum SampleTheme {
 
 struct SampleThemeModeResolver: ThemeModeResolving {
     func modes(for context: ThemeModeContext) -> ThemeModes {
-        ThemeModes(
-            colors: ThemeColorModeSelection(light: "day", dark: "night"),
+        var modes = ThemeModes(
+            colors: .init(light: "day", dark: "night"),
             fonts: context.layoutDirection == .rightToLeft
-                ? ThemeFontModeSelection(primary: "arabic", cascades: ["latin"])
-                : ThemeFontModeSelection(primary: "latin", cascades: ["arabic"]),
-            units: context.horizontalSizeClass == .regular ? "regular" : "compact",
-            extensions: [
-                ThemeModeAssignment(
-                    Theme.Gradients.self,
-                    mode: context.colorScheme == .dark ? "night" : "day"
-                ),
-            ]
+                ? .init(primary: "arabic", cascades: ["latin"])
+                : .init(primary: "latin", cascades: ["arabic"]),
+            units: context.horizontalSizeClass == .regular ? "regular" : "compact"
         )
+        modes[Theme.Gradients.self] = context.colorScheme == .dark ? "night" : "day"
+        return modes
     }
 }

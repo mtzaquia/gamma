@@ -1,6 +1,6 @@
 # Theme extensions
 
-Every mode-resolved token family uses `ThemeExtension`. Gamma supplies `Theme.Colors`, `Theme.Fonts`, and `Theme.Units`; theme extensions add app-owned families to the same JSON, code-generation, resolution, and `ThemeProxy` workflow. Gamma owns the shared contract while the app defines each custom mode payload and rendering type.
+Built-in and custom families share the `ThemeTokenFamily` protocol. Conform your own families to `ThemeExtension`, which adds support for selecting one mode by name and resolving its payload through `ThemeProxy.resolve(_:)`. Your app defines the payload and how to render it.
 
 ## Define the JSON family
 
@@ -28,12 +28,13 @@ For every non-empty custom family in a build input, Gamma generates a family mar
 
 ```swift
 public extension Theme {
-  nonisolated enum Gradients {
+  nonisolated enum Gradients: Sendable {
     nonisolated public static let key = "gradients"
   }
 }
 
 public extension Theme.Alias where Scope == Theme.Gradients {
+  @_disfavoredOverload
   static var brandHero: Self {
     Self(rawValue: "brand/hero")
   }
@@ -88,42 +89,35 @@ extension Theme.Gradients: ThemeExtension {
 ```
 
 Mark the token type, its protocol-witness properties, and the `Token` typealias public because they satisfy requirements on that public family. A public mode initializer is also needed when other source files construct values by hand. In a main-actor-by-default target, declare the token and mode types `nonisolated` so `Codable` synthesis remains available. `Encodable` is only required when the app constructs typed overrides for this family; decoding and resolution require `Decodable`.
-Because the generated alias is constrained to `ThemeExtension`, adding a custom family also requires this conformance in the consumer target.
+
+The generated group needs a family that conforms to `ThemeTokenFamily`. Add the `ThemeExtension` conformance in the same target as the generated code.
 
 ## Select a mode
 
-`ThemeModes` requires the three built-in selections and accepts typed assignments for custom families. A custom family selects one arbitrary mode name by default; that name may come from any `ThemeModeContext` input or resolver state.
+Start with the standard built-in selections and use the family type to set the custom mode.
 
 ```swift
 struct AppThemeModeResolver: ThemeModeResolving {
   func modes(for context: ThemeModeContext) -> ThemeModes {
-    ThemeModes(
-      colors: .init(light: "light", dark: "dark"),
-      fonts: .init(primary: "default"),
-      units: "default",
-      extensions: [
-        ThemeModeAssignment(
-          Theme.Gradients.self,
-          mode: context.colorScheme == .dark ? "night" : "day"
-        )
-      ]
-    )
+    var modes = ThemeModes()
+    modes[Theme.Gradients.self] = context.colorScheme == .dark ? "night" : "day"
+    return modes
   }
 }
 ```
 
-The family type keeps unrelated selections distinct even when they use the same mode names. A family that does not care about appearance can instead use size class, layout direction, resolver state, or a fixed assignment such as `ThemeModeAssignment(Theme.Gradients.self, mode: "default")`.
+Reading the subscript returns the selected name or `nil`. Assigning `nil` removes the selection. Selections are independent for each family type, even if two families use the same JSON key.
 
 ## Register the family
 
-Register each family alongside the resolver that selects its mode:
+Register each family alongside the resolver so Gamma can report a missing selection.
 
 ```swift
 AppRoot()
   .theme(
     .app,
     modeResolver: AppThemeModeResolver(),
-    extensions: [ThemeExtensionRegistration(Theme.Gradients.self)]
+    extensions: [Theme.Gradients.self]
   )
 ```
 

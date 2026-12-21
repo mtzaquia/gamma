@@ -128,6 +128,6 @@ Replacing a `ThemeOverrides` value with newly decoded server data updates the tr
 
 Gamma validates the transformed theme against the active resolver. Missing tokens or selected modes produce one consolidated diagnostic for that override state.
 
-Override identity composes through nested scopes and participates in built-in and extension token caches, so values from the base theme, a parent override, or another server response are not reused accidentally.
+Built-in token reads use the effective values in the current scope. Nested overrides contribute to the identity Gamma uses for validation and cached custom payloads. See [Token caching](modes.md#token-caching) for details.
 
 Next: [Diagnostics](diagnostics.md)

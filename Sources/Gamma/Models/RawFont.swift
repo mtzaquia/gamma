@@ -26,7 +26,16 @@ import SwiftUI
 public typealias RawFont = GammaSchema.RawFont
 
 nonisolated extension RawFont {
+    private static let styles = BoundedCache<String, ThemeFontTextStyle>(countLimit: 128)
+
     var textStyle: ThemeFontTextStyle {
+        if let style = Self.styles[description] { return style }
+        let style = parseStyle()
+        Self.styles[description] = style
+        return style
+    }
+
+    private func parseStyle() -> ThemeFontTextStyle {
         switch description {
         case /\bios:largeTitle\b/: return .largeTitle
         case /\bios:title(?:1)?\b/: return .title1
