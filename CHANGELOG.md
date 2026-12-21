@@ -1,113 +1,70 @@
-# Gamma 3 (unreleased)
+# Gamma 3.0.0-beta.1
 
-## Migrating from 2.x
+Gamma 3 lets the same SwiftUI components use a bundled design system, a downloaded event theme or a local override while keeping typed token access.
 
-The theme JSON and generated aliases stay the same. Apps using the standard resolver and the built-in `color(_:)`, `font(_:)`, and `unit(_:)` methods can keep those calls.
+## Added
 
-`import Gamma` is enough to construct theme values, read `RawTheme` and inspect `ThemeValidationError`, including in targets with member import visibility enabled. Remove any `import GammaSchema` added for those APIs.
+- Use `"fontName": "system"` to request the platform face at the token’s size. Pass stable local URLs for named font files and collections.
+- Use `--bundle-root` with the CLI for theme folders copied intact into a resource bundle.
+- Validate a complete download with `RawTheme.decodeVariant(from:modes:validatesFontAvailability:)`. Check an existing theme with `validate(against:modes:validatesFontAvailability:)`. Inspect `ThemeValidationError.issues` to explain a rejected update.
+- Use typed local, remote or mixed image references. Generated local members carry the owning target’s image resource and respect catalogue namespaces.
+- Pass an existing SwiftUI `Text` to `DSText` to retain inline formatting.
 
-Gamma’s `.font(_:)` now takes a nonoptional `ThemeFont`. Calls such as `.font(theme.font(.typographyBody))` stay the same. Unwrap a stored `ThemeFont?` before applying it. SwiftUI handles `.font(nil)` again.
+## Changed
 
-`DSText` now treats literals and interpolations as localization keys, including the table and comment supplied for string catalog extraction. Use `DSText(verbatim:)` for a literal that should stay unchanged. You can also pass an existing SwiftUI `Text` to `DSText`.
+- Readers expose immutable snapshots. Resolvers select modes from the current environment and can run off the main actor. Custom families define the value of one mode.
+- Generated theme resources carry their bundle and copied folder path. Copies share the first successful load. Bundled variants and downloaded themes use the same alias contract.
+- Scoped overrides replace complete mode dictionaries as one batch. A rejected batch leaves the inherited theme intact.
+- Use the build plugin or the standalone CLI. The command plugin is removed. Bundled asset aliases come exclusively from asset catalogues.
+- Missing runtime selections and unavailable faces produce warnings and fallbacks in both Debug and Release. Explicit validation still throws.
 
-`ThemeModes()` selects `light` and `dark` colors, `default` fonts without cascades, and `default` units. Supply just the properties that differ. Selecting a custom mode supplies the family type for validation and overrides.
+## Fixed
 
-```swift
-struct AppModes: ThemeModeResolving {
-  func modes(for context: ThemeModeContext) -> ThemeModes {
-    var modes = ThemeModes(
-      units: context.horizontalSizeClass == .regular ? "regular" : "compact"
-    )
-    modes[Theme.Gradients.self] = context.colorScheme == .dark ? "night" : "day"
-    return modes
-  }
-}
+- Color values now render in sRGB on macOS, matching iOS. A rejected group alias cannot change a valid read in another view.
+- Font registration can complete after the first themed frame without leaving a temporary face or partial cascade in the cache.
+- `DSText` literals and interpolations follow SwiftUI localization and preserve table names and extraction comments. SwiftUI handles `.font(nil)` again.
+- Custom payloads retain decimal precision within Foundation’s supported range. Invalid nested values identify the failing key or index. The CLI protects source inputs and preserves generated files when validation fails.
 
-AppRoot()
-  .theme(.app, modeResolver: AppModes())
-```
+## Migration notes
 
-| Gamma 2 | Gamma 3 |
+Pin [3.0.0-beta.1](README.md#install) with Swift tools 6.3. The deployment targets remain iOS 17, macOS 14 and watchOS 26. Start by regenerating sources, then update resolvers, custom values and component signatures. Standard `@ThemeReader` declarations and `color`, `font` and `unit` call sites can usually stay as they are.
+
+### Build and load resources
+
+| In 2.1.2 | In 3.0.0-beta.1 |
 | --- | --- |
-| `modes[Theme.Colors.self]`, `modes[Theme.Fonts.self]`, `modes[Theme.Units.self]` | Read or write `modes.colors`, `modes.fonts`, and `modes.units` directly. Remove optional unwrapping. |
-| `ThemeModes(..., extensions: [ThemeModeAssignment(Theme.Gradients.self, mode: "day")])` | Create `var modes = ThemeModes(...)` and assign `modes[Theme.Gradients.self] = "day"`. Assigning `nil` removes the selection. |
-| `extensions: [ThemeExtensionRegistration(Theme.Gradients.self)]` | Remove the registration array. Select the family in the resolver. |
-| `ThemeExtension.Selection` | Custom selections use `String`. Remove the associated type and any `Selection == String` constraints. Define the mode payload as `Theme.Gradients.Value`. |
-| `ThemeExtensionToken` and a custom token wrapper | Regenerate aliases. Replace the wrapper and manual conformance with a nested `Value: Decodable & Sendable` or type alias on the generated family. Use immutable values because readers share decoded instances. |
-| Generic helpers using `ThemeExtension` for all families | Use `ThemeTokenFamily` for shared code. Keep `ThemeExtension` for custom families. |
-| `theme.resolve(unitAlias)` | Use `theme.unit(unitAlias)`. It returns a nonoptional `CGFloat` with a fallback of `0` in both Debug and Release. `resolve(_:)` accepts only custom families. |
+| `GammaGeneratePlugin` or `swift package generate-gamma` | Attach `GammaBuildPlugin` or run [gamma-codegen](docs/code-generation.md#standalone-cli). Remove old generated files when moving to the plugin. |
+| Comma-separated template list | Use `--template both --output Generated`. Pass all variants and each catalogue once. Use `--output-file` for a single template. |
+| Asset names in theme JSON | Put bundled images in `.xcassets`. Gamma ignores the reserved `assets` and `illustrations` fields. |
+| `.theme(.app, bundle: .module)` | Regenerate references and use `.theme(.app)`. |
+| `ThemeResource.app.load(from: .module)` | Use `try ThemeResource.app.load()`. For a manually owned resource, construct `ThemeResource(fileName:bundle:)` once and retain it. |
 
-`ThemeModeResolving` now requires `Sendable` and a nonisolated `modes(for:)`. Remove `cacheIdentity`. Read main-actor state in the installing view and pass those values to the resolver. An ordinary value-type resolver with immutable, sendable inputs needs no extra annotations.
+### Update readers and modes
 
-See [Mode resolution](docs/modes.md) and [Theme extensions](docs/theme-extensions.md) for complete examples.
+- Keep `import Gamma`. Remove direct imports of `GammaSchema`. The public theme and validation types are available through `Gamma`.
+- Replace `ThemeProxy()`, manual proxy updates and `ThemeReader(wrappedValue:)` with a reader in the view. Pass its current value to helpers.
+- Make `ThemeModeResolving` conformances `Sendable` and `modes(for:)` nonisolated. Remove `cacheIdentity`. Capture settings as immutable inputs.
+- Replace built-in type subscripts with `modes.colors`, `modes.fonts` and `modes.units`. Remove optional unwrapping. `ThemeModes()` supplies light/dark colors and default fonts and units.
+- Replace `theme.resolve(unitAlias)` with `theme.unit(unitAlias)`. Only custom families use `resolve`.
 
-## Reading the theme
+### Update custom families
 
-Keep using `@ThemeReader private var theme` and declaring custom accessors on `ThemeProxy`. The reader now owns all SwiftUI environment observation. Its wrapped value is a read-only, `Sendable` snapshot. Replace direct `ThemeProxy()` construction, manual `update()` calls on the proxy and `ThemeReader(wrappedValue:)` with a reader in the view. Pass its current value to helpers that need a proxy.
+Remove `ThemeExtensionRegistration`, `ThemeModeAssignment` and both `extensions:` arrays. Set `modes[Theme.Gradients.self] = "light"` inside the resolver. A custom selection is a string. Assign `nil` to remove it.
 
-## Overrides and downloaded themes
+Replace `ThemeExtensionToken` wrappers, `Token` and `Selection` declarations with a [nested Value](docs/theme-extensions.md#describe-and-select-a-mode) on the generated marker. It must be `Decodable & Sendable`. Add `Encodable` for typed overrides. Use `ThemeTokenFamily` for generic helpers spanning built-in and custom families. Use `ThemeExtension` for custom families only.
 
-Replace `ThemeOverrides(tokens:)` and `ThemeTokenOverride` with a mutable batch. Replace `WithThemeOverrides` with the view modifier. For alias group errors, catch `ThemeValidationError` in place of `ThemeTokenOverrideError`.
+### Update overrides and typography
 
-Replace `RawColor.Mode`, `RawFont.Mode` and `RawUnit.Mode` with `Theme.Colors.Value`, `Theme.Fonts.Value` and `Theme.Units.Value`. The token containers are internal. Use `.original`, `.upper` or `.lower` for font casing. Swift initializers default to full opacity, zero letter spacing and original casing. The JSON fields remain required. Invalid Swift color values now reject the override batch through validation in all builds.
+Replace `WithThemeOverrides`, `ThemeOverrides(tokens:)` and `ThemeTokenOverride` with [a mutable batch and modifier](docs/variants.md#override-one-subtree). Handle `ThemeValidationError` for group mismatches in place of `ThemeTokenOverrideError`. The wire shape remains family → alias → mode. Include all inherited modes.
 
-```swift
-var campaign = ThemeOverrides()
-try campaign.set(.radiusCard, modes: ["compact": 8, "regular": 12])
+Use `Theme.Colors.Value`, `Theme.Fonts.Value` and `Theme.Units.Value` in place of `RawColor.Mode`, `RawFont.Mode` and `RawUnit.Mode`. Use `.original`, `.upper` or `.lower` for casing. Swift initializers default to full opacity, zero letter spacing and original case. The JSON fields remain required.
 
-CampaignCard().themeOverrides(campaign)
-```
+Unwrap optional `ThemeFont` values before applying Gamma’s `.font(_:)`. Use `DSText(verbatim:)` for literal text that should bypass localization. Recheck any color values adjusted to compensate for calibrated RGB on macOS.
 
-The [override JSON format](docs/overrides.md) stays the same. Each replacement must cover every inherited mode. Invalid replacements reject the entire batch and leave the parent intact. Use `try parent.applying(campaign)` to handle rejection explicitly.
+### Update asset parameters
 
-The generator and runtime now share the same alias contract and custom token metadata rules. Custom descriptions accept a string, `null` or an omitted field. When decoding [custom mode values](docs/theme-extensions.md#validation-and-failures), Gamma checks every `Theme.Alias` against its family and group. Missing references reject downloads and overrides. Plain strings keep their existing behaviour.
+Replace `Theme.IconAlias` with `LocalIcon` and `Theme.AssetAlias<IllustrationAsset>` with `LocalIllustration`. Use `LocalAsset<Kind>` for a custom category and `Image(asset.resource)` for display. Check namespaced member names after regeneration.
 
-Custom downloads and overrides preserve Foundation `Decimal` precision. Errors for out-of-range numbers include the nested field and array index. The theme decoder skips the reserved `assets` and `illustrations` fields entirely.
+Use `RemoteIcon` or `RemoteIllustration` for URL-only inputs. Use `Icon` or `Illustration` for [either origin](docs/tokens.md#assets) and pass `.local(.themeSpark)` or `.remote(url)`.
 
-For [complete server themes](docs/tokens.md#server-provided-themes-and-fonts), use `active = try bundledTheme.decodeVariant(from: data)`. If validation throws `ThemeValidationError`, the current theme stays in place. Pass every resolver selection in `modes:`, with all custom families selected in each. For an already decoded theme, `try candidate.validate(against: bundledTheme)` checks one selection.
-
-Missing modes, token resolution failures and font registration failures now produce [warnings and fallbacks](docs/diagnostics.md) in both Debug and Release. Gamma bounds the history of recent checks and warnings. Explicit validation always runs.
-
-## Font registration and rendering
-
-Existing `.theme(..., fontURLs:)` calls continue to work. A bundled resource and a decoded theme each have one overload with a default resolver. Colors and layout apply on the first render. Registration refreshes text in place. Temporary fallback faces and incomplete cascades stay out of the font cache, so cancelling a view cannot leave a stale fallback for later readers.
-
-Use `"fontName": "system"` for the platform default at the token's own size. Existing named faces keep their PostScript identifiers. The fallback for a missing token uses the preferred system body style. See [the shared font format](docs/themes.md#share-a-theme-across-ios-and-android).
-
-Core Text now registers local files by URL. Keep each file in place and unchanged for the lifetime of the process.
-
-## Code generation
-
-Gamma 3 removes `GammaGeneratePlugin` and the `swift package generate-gamma` command. Choose one of these paths for each target.
-
-- Attach `GammaBuildPlugin` to generate aliases at build time. Remove any previously generated source files from the target to avoid duplicate declarations.
-- For checked-in sources, run [the standalone CLI](docs/code-generation.md#standalone-cli). Use `--output-file` for an existing filename such as `Generated/Gamma/Gamma+Tokens.generated.swift`. Clean up obsolete files explicitly.
-
-Pass all variants together for contract validation. Generated `ThemeResource.fileName` values now include the bundle-relative path for copied folders. Regenerate checked-in references for nested resources.
-
-The CLI and build plugin now generate local asset aliases exclusively from `.xcassets`. Move any images declared only in the reserved JSON dictionaries `assets` and `illustrations` into a catalogue. Pass each shared catalogue once.
-
-Replace comma-separated template lists with `--template both --output Generated`. The CLI rejects missing values, repeated template or output options, and outputs that would overwrite inputs or write inside a supplied catalogue. Successful runs still overwrite edits to generated files.
-
-## Bundled themes
-
-Regenerate checked-in theme declarations so each resource captures its owning bundle. Replace `.theme(.app, bundle: .module)` with `.theme(.app)` and `try ThemeResource.app.load(from: .module)` with `try ThemeResource.app.load()`. For a custom bundle, pass it once to `ThemeResource(fileName:bundle:)` and retain that value.
-
-Loading can run off the main actor. Explicit loads and SwiftUI installations share the first successful decode of the same resource. Construct a new resource to request a fresh decode. Downloaded themes still use `decodeVariant(from:)`.
-
-## Asset references
-
-Regenerate asset files for Gamma 3. Replace `Theme.IconAlias` with `LocalIcon` and `Theme.AssetAlias<IllustrationAsset>` with `LocalIllustration`. For custom categories, replace `Theme.AssetAlias<Kind>` with `LocalAsset<Kind>`. Use `Image(asset.resource)` in place of `Image(asset.rawValue, bundle: asset.bundle)`. Catalogue namespaces now contribute to the generated member name.
-
-Use `RemoteIcon` or `RemoteIllustration` for URL-only parameters. Components accepting either origin use `Icon` or `Illustration` and receive `.local(.themeSpark)` or `.remote(url)`. See [Assets](docs/tokens.md#assets) for an example.
-
-## Alias completion
-
-`theme.color(.)`, `theme.font(.)` and `theme.unit(.)` give completion a concrete family. Existing calls with stored group aliases continue to work. Custom accessors can use the same [two overloads](docs/theme-extensions.md#resolve-the-selected-payload) to support both forms. The generated aliases and theme JSON stay the same.
-
-## Resolution and caching
-
-- Gamma now interprets hex colors as sRGB on macOS, matching iOS. Check any colors you previously adjusted to compensate for the shift from AppKit's calibrated RGB. The JSON format stays the same.
-- Gamma reads units directly and caches dynamic colors by both selected color values. A rejected alias from the wrong group no longer affects valid color reads.
-- Gamma caches parsed text styles and concrete fonts separately. Each reader computes one selection per SwiftUI update. Changing the mode policy keeps registration ready when the font URLs stay the same.
-- Validation reports empty font cascade names with their index in the resolver output.
+[Full comparison with v2.1.2](https://github.com/mtzaquia/gamma/compare/v2.1.2...v3.0.0-beta.1)

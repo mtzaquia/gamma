@@ -1,0 +1,31 @@
+# Gamma
+
+> Gamma 3.0.0-beta.1 is a SwiftUI design token library for iOS 17+, macOS 14+ and watchOS 26+. Use Swift tools 6.3. Import Gamma for the public API and SwiftUI for views.
+
+## Match the consumer
+
+Check Package.resolved or the local package revision first. This checkout uses Gamma 3. For a 2.x app use the [2.1.2 guide](https://github.com/mtzaquia/gamma/tree/v2.1.2) or [migration notes](CHANGELOG.md). The [README](README.md) has the exact beta dependency, a complete view and a [starter theme](docs/App.theme.json).
+
+## Before writing a call site
+
+- Find the target that owns the JSON. Attach `GammaBuildPlugin` there and bundle every `*.theme.json` and asset catalogue. Alternatively compile output from `gamma-codegen`. Choose one method per target. Generated files are replaceable.
+- Inspect that target’s actual keys. `App.theme.json` generates `ThemeResource.app`. `brand/accent` generates `.brandAccent`. Every bundled variant shares one contract. Changing just one variant’s aliases breaks generation.
+- Install `.theme(.app)` on an ancestor. Declare `@ThemeReader private var theme` in a descendant. Pass the current `ThemeProxy` to helpers. It is an immutable snapshot. Use `theme.color(.brandAccent)`, `theme.font(.typographyBody)` and `theme.unit(.spacingMedium)` for the starter.
+- Prefer a group alias such as `Theme.Units.SpacingAlias` for constrained parameters. Use `Theme.Alias<Theme.Units>` across groups. Keep `resolve(_:)` for custom families.
+- `ThemeModes()` selects light/dark colors and default fonts and units. A `ThemeModeResolving` value is Sendable. Capture settings as immutable values. Set custom names with `modes[Theme.Gradients.self] = "light"`. Define the generated family’s nested `Value: Decodable & Sendable` in its module.
+- For a server theme, retain a bundled reference. Call `try reference.decodeVariant(from: data, modes: selections)` before publishing. Cover every resolver selection and every custom family. Keep the last accepted theme on failure. The app owns networking, cancellation and local font files.
+- For a subtree, use `var changes = ThemeOverrides()`, `try changes.set(.radiusCard, modes: ["default": 20])` and `.themeOverrides(changes)`. Supply every inherited mode. A batch changes token reads while inherited styling stays in place.
+- Use `"system"` or a PostScript name. Pass stable local URLs to `.theme(..., fontURLs:)`. Preserve first-frame colors during registration. `DSText` reserves a minimum height. SwiftUI owns wrapping.
+- Use `LocalIcon` for a bundled image, `RemoteIcon` for a URL and `Icon` for either. Render local values via `Image(icon.resource)`. Asset names come from catalogues. The theme decoder skips `assets` and `illustrations`.
+
+## Read the checkout
+
+- [Runtime model, ownership and source pointers](CONTEXT.md)
+- [JSON schema and mode selection](docs/themes.md)
+- [Plugin, CLI, variants and asset names](docs/code-generation.md)
+- [Components, fonts and images](docs/tokens.md)
+- [Event downloads and scoped replacements](docs/variants.md)
+- [Typed gradient accessors and nested aliases](docs/theme-extensions.md)
+- [Failure paths and diagnostics](docs/diagnostics.md)
+- [Runnable scenarios](SampleApp/README.md)
+- [External consumer checks](Tests/Integration/verify_theme_variants.py) and [asset checks](Tests/Integration/verify_assets.py)

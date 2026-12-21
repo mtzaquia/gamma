@@ -1,128 +1,77 @@
-# Theme format
+# Theme format and modes
 
-A theme is a JSON document decoded as `RawTheme`. Token keys are stable identifiers. A grouped token key has the exact form `<group>/<name>`; its first path component must exactly match its `group` field.
+A token has a stable key and one value per mode. For example, `brand/accent` has a light value and a dark value. A view asks for `theme.color(.brandAccent)` and keeps the same Swift code when either value changes.
 
-| Field | Purpose |
+Start with [App.theme.json](App.theme.json). The [sample theme](../SampleApp/SampleApp/SampleTheme.theme.json) shows custom mode names, multiple scripts and gradients.
+
+## Describe the document
+
+| Root key | What to supply |
 | --- | --- |
-| `id` | Logical identity supplied by the theme producer and used in diagnostics. |
-| `defaults` | Font and foreground aliases applied by `.theme(...)`. |
-| `colors` | Dynamic color tokens keyed by alias. |
-| `fonts` | Typography tokens keyed by alias. |
-| `units` | Numeric spacing, sizing, or radius tokens keyed by alias. |
-| Other keys | [Consumer-defined token families](theme-extensions.md) preserved by `RawTheme`. |
+| `id` | A nonblank string for the theme producer and diagnostics. A refresh may reuse it. |
+| `defaults` | Full keys for `font` and `primaryTextColor`. Optional `secondaryTextColor` defaults to SwiftUI’s secondary style. Each supplied key must exist in its family. |
+| `colors`, `fonts`, `units` | Three required token dictionaries. Use `{}` for units if there are none. |
+| Other names | A dictionary per [custom family](theme-extensions.md). Gamma skips the reserved legacy keys `assets` and `illustrations`. |
 
-Every color, font, and unit entry contains `name`, `group`, `description`, and `modes`. The first three fields are required by the schema; `name` must be non-empty, while `group` and `description` may be empty. A token with an empty group uses a single-component key with no slash.
+Every built-in token has a nonblank `name`, a `group` string, a `description` string and a nonempty `modes` dictionary. Mode names cannot be empty. A description may be empty. The dictionary key determines the alias. Changing the display name leaves Swift call sites alone.
 
-Each successfully decoded payload receives a separate runtime identity. Replacing server data therefore updates SwiftUI and resolution caches even when the logical `id` remains unchanged.
+| Key | Group | Swift member | Narrowest parameter |
+| --- | --- | --- | --- |
+| `text/primary` | `text` | `.textPrimary` | `Theme.Colors.TextAlias` |
+| `spacing/medium` | `spacing` | `.spacingMedium` | `Theme.Units.SpacingAlias` |
+| `body` | `""` | `.body` | `Theme.Alias<Theme.Fonts>` |
 
-Each generated `ThemeResource` owns its bundle and caches its first successful decode. Copies, concurrent calls to `load()` and installations with `.theme(.app)` share that identity. A manually constructed `ThemeResource(fileName:bundle:)` has its own cache. Keep it in a static property or another stable location to reuse it across view updates.
+Use exactly `group/name` with two nonempty components, or one slash-free key with an empty group. Every grouped member is also available on its family alias. Renaming a key affects the [contract across variants](code-generation.md#multiple-themes).
 
-Bundled and server-provided themes use the same `RawTheme` format. The app may decode downloaded JSON away from the main actor, then install the resulting value with `.theme(...)`. If the payload references custom faces, download them separately and supply their local file URLs through `fontURLs:`.
+## Give each mode a value
 
-The build plugin compares the aliases of all bundled variants. For a downloaded theme, call `try reference.decodeVariant(from: data)` with a bundled reference before installation. This catches missing and extra aliases even when the defaults still resolve. See [Server-provided themes and fonts](tokens.md#server-provided-themes-and-fonts) for custom selections and font registration.
+### Colors
 
-## Defaults
-
-Defaults reference keys in the same document.
+Each mode supplies a six-digit sRGB string with the leading `#` and a numeric `alpha` from 0 to 1. Include `alpha` even for opaque colors. This is the `modes` object from the accent token.
 
 ```json
-"defaults": {
-  "font": "typography/body",
-  "primaryTextColor": "text/primary",
-  "secondaryTextColor": "text/secondary"
+{
+  "light": { "hex": "#6531B5", "alpha": 1 },
+  "dark": { "hex": "#CFB5FF", "alpha": 1 }
 }
 ```
 
-`font` and `primaryTextColor` are required. `secondaryTextColor` is optional. When present, Gamma installs a hierarchical foreground style with both colors.
+### Fonts
 
-## Colors
+Each mode needs all five fields. The primary mode supplies the metrics. Cascade modes contribute additional faces in order.
 
-Each color mode contains a six-digit sRGB value in `#RRGGBB` format and an alpha between `0` and `1`. The leading `#` is required in theme JSON. Keep opacity in `alpha` even for fully opaque colors.
-
-```json
-"surface/background": {
-  "name": "Background",
-  "group": "surface",
-  "description": "App background",
-  "modes": {
-    "day": { "hex": "#F3F5FA", "alpha": 1 },
-    "night": { "hex": "#111319", "alpha": 1 }
-  }
-}
-```
-
-Mode names are yours. The resolver chooses which mode represents light appearance and which represents dark appearance.
-
-## Fonts
-
-A font mode describes one face and its design metrics.
-
-```json
-"typography/body": {
-  "name": "Body",
-  "group": "typography",
-  "description": "ios:body",
-  "modes": {
-    "default": {
-      "fontSize": 17,
-      "fontName": "NotoSans-Regular",
-      "lineHeight": 24,
-      "letterSpacing": 0,
-      "textCase": "ORIGINAL"
-    }
-  }
-}
-```
-
-| Field | Rule |
+| Field | Meaning |
 | --- | --- |
-| `fontName` | The reserved string `"system"` or a non-empty PostScript name such as `"NotoSans-Regular"`. |
-| `fontSize` | A finite value greater than zero. |
-| `lineHeight` | A finite value greater than zero. |
-| `letterSpacing` | A finite percentage; `0` disables kerning adjustment. |
-| `textCase` | `ORIGINAL`, `UPPER`, or `LOWER`. |
+| `fontName` | `"system"` for the platform default at the token size, or a PostScript name such as `"NotoSans-Regular"`. |
+| `fontSize`, `lineHeight` | Positive finite base sizes in points on Apple platforms. |
+| `letterSpacing` | A finite percentage of the scaled font size. At 20 points, `2` adds 0.4 points. |
+| `textCase` | `"ORIGINAL"`, `"UPPER"` or `"LOWER"`. |
 
-### Share a theme across iOS and Android
+For a shared iOS and Android export, keep this identifier stable. The Apple app [registers local files](tokens.md#register-fonts) when needed. The Android app maps the same name to a typeface in its resources or download cache. Each app owns paths and downloads.
 
-Use `"fontName": "system"` for the platform default. The token still controls size, line height, letter spacing and text case. This choice requires no font file.
+Put a Dynamic Type marker in the font token’s `description` to choose the iOS scaling curve. Gamma recognizes `ios:largeTitle`, `ios:title` or `ios:title1`, `ios:title2`, `ios:title3`, `ios:headline`, `ios:subheadline`, `ios:body`, `ios:callout`, `ios:footnote`, `ios:caption` or `ios:caption1`, and `ios:caption2`. Unmarked fonts use body scaling. Dynamic Type changes the scale independently of the selected font mode.
 
-For a specific face, use its PostScript name as a stable identifier on both platforms. On Apple platforms, Gamma looks up the face by that name. An Android consumer can map the same string to a typeface from its resources or download cache. Each app owns file locations and downloads. Keep platform-specific resource paths and private system names out of the JSON.
+### Units
 
-The [event fixture](../Tests/GammaTests/Resources/Event.theme.json) shows both choices in one token. A theme only needs the modes its resolver selects.
+Use a finite number for each mode. The starter uses `{ "default": 16 }` for `spacing/medium`. For responsive spacing, replace that dictionary with `{ "compact": 16, "regular": 24 }` and give `radius/card` the same mode names. A selection applies to every token in its family.
 
-### Dynamic Type
+## Choose modes in Swift
 
-The description may include an iOS text-style marker so Dynamic Type uses the matching `UIFontMetrics` on iOS. Supported markers are `ios:largeTitle`, `ios:title`, `ios:title1`, `ios:title2`, `ios:title3`, `ios:headline`, `ios:subheadline`, `ios:body`, `ios:callout`, `ios:footnote`, `ios:caption`, `ios:caption1`, and `ios:caption2`. An unmarked font uses `.body` metrics. On macOS, Gamma scales the same base metrics for the requested SwiftUI `DynamicTypeSize` and constructs the face and cascade with AppKit.
+`ThemeModes()` uses `light` and `dark` colors, a `default` primary font with no cascades and `default` units. Only change the families that vary. After the responsive edit above, install the following resolver with `.theme(.app, modeResolver: TicketModes())`.
 
-## Units
+```swift
+import Gamma
+import SwiftUI
 
-Units are finite numeric values. A non-empty group produces the generated alias type; all units in that group share it. Units with an empty group remain valid but do not receive a grouped generated alias.
-
-```json
-"spacing/medium": {
-  "name": "Medium",
-  "group": "spacing",
-  "description": "Default content spacing",
-  "modes": {
-    "default": 16
+struct TicketModes: ThemeModeResolving {
+  func modes(for context: ThemeModeContext) -> ThemeModes {
+    ThemeModes(units: context.horizontalSizeClass == .regular ? "regular" : "compact")
   }
 }
 ```
 
-This group generates `Theme.Units.SpacingAlias`; the token itself is available as `.spacingMedium`. Responsive modes such as `compact` and `regular` remain available through a custom resolver.
+The compact branch also handles a missing size class. A local environment change can select a different value in one subtree. Each `@ThemeReader` captures its selection for that update. Keep `modes(for:)` inexpensive and deterministic. It may run off the main actor. Pass app settings to the resolver as immutable `Sendable` values.
 
-## Validation
+For more axes, [SampleThemeModeResolver](../SampleApp/SampleApp/SampleTheme.swift) uses `colors: .init(light: "day", dark: "night")`, swaps `latin` and `arabic` based on `layoutDirection`, and picks a gradient mode using `colorScheme`. Every resolver selection that a downloaded theme may encounter belongs in its [validation list](variants.md#validate-every-selection).
 
-`RawTheme` rejects malformed built-in schema during decoding. Validation checks:
-
-- non-empty theme IDs, token keys, and names;
-- exact `<group>/<name>` keys for grouped tokens, and slash-free keys for empty groups;
-- defaults that reference existing tokens;
-- at least one mode for every token;
-- color format and alpha bounds;
-- font names, metrics, and text case;
-- finite unit values.
-
-The modes selected by a resolver are checked when the theme is installed and whenever its resolution context changes. That catches a structurally valid theme whose resolver asks for a mode it does not define. After supplied font files are registered, the selected primary and cascade PostScript names are also checked for availability in the current process through UIKit on iOS or AppKit on macOS.
-
-Next: [Mode resolution](modes.md) · [Diagnostics](diagnostics.md)
+Continue to [code generation](code-generation.md) or [using tokens](tokens.md).

@@ -1,0 +1,57 @@
+{
+  "id": "festival",
+  "defaults": {
+    "font": "typography/body",
+    "primaryTextColor": "text/primary"
+  },
+  "colors": {
+    "text/primary": {
+      "name": "Primary text",
+      "group": "text",
+      "description": "Default foreground",
+      "modes": {
+        "light": { "hex": "#172033", "alpha": 1 },
+        "dark": { "hex": "#F1F4FA", "alpha": 1 }
+      }
+    },
+    "brand/accent": {
+      "name": "Accent",
+      "group": "brand",
+      "description": "Event highlights",
+      "modes": {
+        "light": { "hex": "#6531B5", "alpha": 1 },
+        "dark": { "hex": "#CFB5FF", "alpha": 1 }
+      }
+    }
+  },
+  "fonts": {
+    "typography/body": {
+      "name": "Body",
+      "group": "typography",
+      "description": "ios:body",
+      "modes": {
+        "default": {
+          "fontName": "system",
+          "fontSize": 17,
+          "lineHeight": 24,
+          "letterSpacing": 0,
+          "textCase": "ORIGINAL"
+        }
+      }
+    }
+  },
+  "units": {
+    "spacing/medium": {
+      "name": "Medium",
+      "group": "spacing",
+      "description": "Card padding and spacing",
+      "modes": { "default": 16 }
+    },
+    "radius/card": {
+      "name": "Card",
+      "group": "radius",
+      "description": "Corner radius",
+      "modes": { "default": 12 }
+    }
+  }
+}

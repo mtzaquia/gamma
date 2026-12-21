@@ -9,109 +9,84 @@
 
 <a href="https://www.buymeacoffee.com/mtzaquia" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" style="height: 30px !important;" ></a>
 
-`Gamma` is a battle-tested, streamlined design system foundation for your apps.
-
-Describe colors, typography, and units in one JSON theme. Decide how its modes map to the current SwiftUI environment. Gamma validates the result, generates type-safe aliases, and resolves those aliases where views use them.
-
-- Dynamic colors that follow light and dark appearance.
-- Typography that scales with Dynamic Type and cascades across scripts.
-- Units that can adapt to size class or any policy your design system names.
-- Scoped token overrides without replacing the installed theme.
-- Bundled or server-provided themes, with registration of app-supplied font files.
-- Swift-native generation through Xcode, SwiftPM, or a command-line executable.
+Gamma turns JSON design tokens into a typed SwiftUI API. Give a view the name of a color, font or measurement. The installed theme supplies its value, and a resolver chooses the right mode for the view’s environment.
 
 ```swift
-@ThemeReader private var theme
-
-var body: some View {
-  VStack(alignment: .leading, spacing: theme.unit(.spacingMedium)) {
-    DSText("A coherent visual voice")
-      .font(theme.font(.typographyDisplay))
-
-    DSText("Resolved from the active theme.")
-      .font(theme.font(.typographyBody))
-      .foregroundStyle(theme.color(.textSecondary))
-  }
-}
+DSText("Doors open at 7")
+  .font(theme.font(.typographyBody))
+  .foregroundStyle(theme.color(.brandAccent))
+  .padding(theme.unit(.spacingMedium))
 ```
+
+- Share one set of components across bundled brands and downloaded event themes.
+- Adapt typography to writing direction, spacing to size class and colors to appearance.
+- Restrict a component to a token group, such as spacing, or an image source, such as local icons.
+- Add a family like gradients and keep its aliases available in code completion.
 
 ## Install
 
-Gamma supports iOS 17+, macOS 14+, and watchOS 26+, and uses the Swift 6.3 package format.
+This guide targets **Gamma 3.0.0-beta.1**. Gamma uses Swift tools 6.3 and supports iOS 17+, macOS 14+ and watchOS 26+. For an existing app, see the [2.1.2 guide](https://github.com/mtzaquia/gamma/tree/v2.1.2) or [migrate to Gamma 3](CHANGELOG.md).
+
+In Xcode, add `https://github.com/mtzaquia/gamma.git` with the exact version `3.0.0-beta.1`. Link the `Gamma` product to the target that owns your design system. In Swift Package Manager, use this dependency and [configure the target](docs/code-generation.md#swift-package-targets).
 
 ```swift
 dependencies: [
-  .package(
-    url: "https://github.com/mtzaquia/gamma.git",
-    from: "2.1.2"
-  ),
+  .package(url: "https://github.com/mtzaquia/gamma.git", exact: "3.0.0-beta.1"),
 ]
 ```
 
-This checkout contains unreleased Gamma 3 changes. See the [migration notes](CHANGELOG.md) for updated mode selection and custom family values, or use the [2.1.2 documentation](https://github.com/mtzaquia/gamma/tree/v2.1.2) with the dependency above.
-
 ## Five-minute start
 
-Add an `App.theme.json` file to the app target, with target membership enabled, then attach `GammaBuildPlugin` under **Build Phases → Run Build Tool Plug-ins**. The plugin validates the theme and turns its filename and token keys into Swift declarations during the build. It searches target folders recursively and fails the build with filename and target-membership guidance if it cannot find a `*.theme.json` input.
-
-Install the generated resource at the root of the app:
+1. Copy [App.theme.json](docs/App.theme.json) into the app. Keep the filename and enable target membership. It uses the system font and needs no additional resources.
+2. On the same target, add `GammaBuildPlugin` under **Build Phases → Run Build Tool Plug-ins**. Build once. The plugin generates `ThemeResource.app` from the filename and Swift members from the token keys.
+3. In a new SwiftUI app, replace the app entry point with this example. In an existing app, put `.theme(.app)` on the view that contains your screens.
 
 ```swift
+import Gamma
+import SwiftUI
+
 @main
-struct ExampleApp: App {
+struct FestivalApp: App {
   var body: some Scene {
     WindowGroup {
-      ContentView()
-        .theme(.app)
+      Ticket().theme(.app)
     }
   }
 }
-```
 
-The generated resource knows its owning bundle and caches its first successful decode. The modifier loads it synchronously, so all tokens are available on the subtree’s first body evaluation. Changing resources activates the new theme on the same view update. Supplied fonts register asynchronously and refresh text in place. A missing or malformed bundled theme fails immediately as an application configuration error. Use `try ThemeResource.app.load()` to handle errors yourself or preload the same resource off the main actor.
-
-Read the active theme in any descendant view with `@ThemeReader`. It resolves generated aliases against the current theme and SwiftUI environment.
-
-```swift
-struct ContentView: View {
+struct Ticket: View {
   @ThemeReader private var theme
 
   var body: some View {
-    DSText("Hello, design system")
-      .font(theme.font(.typographyBody))
-      .foregroundStyle(theme.color(.textPrimary))
-      .padding(theme.unit(.spacingMedium))
+    VStack(alignment: .leading, spacing: theme.unit(.spacingMedium)) {
+      DSText("Friday · Main stage")
+      DSText("Doors open at 7")
+        .foregroundStyle(theme.color(.brandAccent))
+    }
+    .padding(theme.unit(.spacingMedium))
+    .background(.thinMaterial, in: .rect(cornerRadius: theme.unit(.radiusCard)))
   }
 }
 ```
 
-The standard resolver expects `light` and `dark` color modes plus a `default` mode for fonts and units. Use a custom resolver for script-aware font cascades, responsive units, or any other vocabulary your design system defines.
-
-```swift
-ContentView()
-  .theme(.app, modeResolver: AppThemeModeResolver())
-```
-
-That is the core idea: the theme owns raw design values, the resolver chooses modes for the current environment, and views use `@ThemeReader` to retrieve concrete values.
-
-The generated `.app` resource and token aliases come from the same `App.theme.json` input. When a target bundles [multiple themes](docs/code-generation.md#multiple-themes), Gamma generates a resource handle for each file and one shared set of aliases. The build fails with both file paths and the differing keys if their contracts diverge.
-
-For [server-provided themes](docs/tokens.md#server-provided-themes-and-fonts), the app downloads the JSON and any font files. Call `try bundledTheme.decodeVariant(from: data)` to decode a full theme and check its aliases and default modes before publishing. Keep the current theme if a refresh fails. Pass the validated theme and local font URLs to `.theme(...)`. Gamma registers the fonts asynchronously and refreshes text in place.
+Switch appearance. The first line inherits the theme’s default text color and font. The second follows the two values of `brand/accent`. Change `spacing/medium` in the file and rebuild to change both the gap and padding.
 
 ## Documentation
 
-- [Getting started](docs/getting-started.md) — install a theme and render the first tokens.
-- [Theme format](docs/themes.md) — defaults, colors, fonts, units, and validation rules.
-- [Mode resolution](docs/modes.md) — map appearance, layout direction, and size class to theme modes.
-- [Using tokens](docs/tokens.md) — resolve colors, typography, units, and assets.
-- [Theme extensions](docs/theme-extensions.md) — define, generate, select, validate, and resolve custom token families.
-- [Code generation](docs/code-generation.md) — build plugin, standalone CLI, theme variants, and troubleshooting.
-- [Overrides](docs/overrides.md) — replace token modes inside one view subtree.
-- [Diagnostics](docs/diagnostics.md) — validation, fallbacks, and debug logging.
+| I want to… | Read |
+| --- | --- |
+| Define tokens and choose modes for a view | [Theme format and modes](docs/themes.md) |
+| Configure a package, generate checked-in Swift or bundle several themes | [Code generation](docs/code-generation.md) |
+| Build typed components, register fonts or display images | [Using tokens and assets](docs/tokens.md) |
+| Switch brands, download a complete theme or override a subtree | [Variants and overrides](docs/variants.md) |
+| Add gradients with typed color references | [Custom families](docs/theme-extensions.md) |
+| Investigate missing aliases, validation errors or fallbacks | [Diagnostics](docs/diagnostics.md) |
+
+For a map of the implementation, read [CONTEXT.md](CONTEXT.md). Coding assistants can start with [llms.txt](llms.txt).
 
 ## Sample app
 
-Open [`SampleApp/SampleApp.xcodeproj`](SampleApp/SampleApp.xcodeproj) to explore focused scenarios for appearance and script modes, Dynamic Type, responsive units, scoped overrides, custom token families, and build-time token and asset aliases.
+Open [SampleApp.xcodeproj](SampleApp/SampleApp.xcodeproj) and run `SampleApp`. The [five scenarios](SampleApp/README.md) show how the same components respond to changes in appearance, writing direction, Dynamic Type, width, overrides and artwork.
 
 ## License
 
