@@ -20,7 +20,14 @@ def verify(package):
     metadata = catalogue / "Icons/Contents.json"
     original = metadata.read_text()
     metadata.write_text(json.dumps({**json.loads(original), "properties": {"provides-namespace": True}}))
-    shutil.copyfile(gamma / "Tests/GammaTests/Resources/Modifier.theme.json", artwork / "Base.theme.json")
+    base = artwork / "Base.theme.json"
+    night = artwork / "Night.theme.json"
+    document = json.loads((gamma / "Tests/GammaTests/Resources/Modifier.theme.json").read_text())
+    # Legacy names can coincide with a real image or have no catalogue entry.
+    document["assets"] = {"Icons/theme-spark": {}, "json-only": {}}
+    document["illustrations"] = {"token-flow": {}}
+    base.write_text(json.dumps(document))
+    night.write_text(json.dumps({**document, "id": "night"}))
     (artwork / "Artwork.swift").write_text("import Gamma\n")
     (package / "Package.swift").write_text('''// swift-tools-version: 6.3
 import PackageDescription
@@ -31,7 +38,7 @@ let package = Package(
     targets: [
         .target(
             name: "Artwork", dependencies: [gamma],
-            resources: [.process("Images.xcassets"), .process("Base.theme.json")],
+            resources: [.process("Images.xcassets"), .process("Base.theme.json"), .process("Night.theme.json")],
             swiftSettings: [.defaultIsolation(MainActor.self), .enableUpcomingFeature("MemberImportVisibility")],
             plugins: [.plugin(name: "GammaBuildPlugin", package: "Gamma")]
         ),
@@ -67,6 +74,13 @@ print("Loaded artwork")
     swift(gamma, "run", "gamma-codegen", "--input", catalogue, "--template", "assets", "--output-file", output)
     assert generated.read_bytes() == output.read_bytes()
     print("PASS: plugin and CLI agree and a separate client loads the packaged theme and both images", flush=True)
+
+    tokens, = (package / ".build/plugins").rglob("Gamma+Tokens.generated.swift")
+    swift(gamma, "run", "gamma-codegen", "-i", base, "-i", catalogue, "-i", night, "-t", "both", "-o", package)
+    assert (package / "Theme+Tokens.generated.swift").read_bytes() == tokens.read_bytes()
+    assert (package / "Theme+Assets.generated.swift").read_bytes() == generated.read_bytes()
+    assert "jsonOnly" not in generated.read_text()
+    print("PASS: mixed inputs use both theme contracts and only catalogue assets", flush=True)
 
     valid = main.read_text()
     for call in ["badge(RemoteIcon(url: url))", "avatar(LocalIcon.iconsThemeSpark)",

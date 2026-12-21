@@ -83,6 +83,10 @@ Gamma 3 removes `GammaGeneratePlugin` and the `swift package generate-gamma` com
 
 Pass all variants together for contract validation. Generated `ThemeResource.fileName` values now include the bundle-relative path for copied folders. Regenerate checked-in references for nested resources.
 
+The CLI and build plugin now generate local asset aliases exclusively from `.xcassets`. Move any images declared only in the reserved JSON dictionaries `assets` and `illustrations` into a catalogue. Pass each shared catalogue once.
+
+Replace comma-separated template lists with `--template both --output Generated`. The CLI rejects missing values, repeated template or output options, and outputs that would overwrite inputs or write inside a supplied catalogue. Successful runs still overwrite edits to generated files.
+
 ## Bundled themes
 
 Regenerate checked-in theme declarations so each resource captures its owning bundle. Replace `.theme(.app, bundle: .module)` with `.theme(.app)` and `try ThemeResource.app.load(from: .module)` with `try ThemeResource.app.load()`. For a custom bundle, pass it once to `ThemeResource(fileName:bundle:)` and retain that value.

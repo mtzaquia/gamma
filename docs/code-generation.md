@@ -71,17 +71,25 @@ swift run gamma-codegen \
 
 A bundle root describes a folder copied intact. Supply each theme file explicitly, including files inside that folder. Omit the root for files processed into the top level of the bundle.
 
-The CLI renders every requested template before writing files. A validation failure leaves the existing output in place. Successful runs replace the requested files, including edits. The CLI leaves other files alone. Remove obsolete outputs from the target when you stop generating them.
+To generate tokens for two variants and assets from their shared catalogue, pass the catalogue once.
+
+```sh
+swift run gamma-codegen -i Base.theme.json -i Night.theme.json -i Assets.xcassets -t both -o Generated
+```
+
+The CLI accepts explicitly named `.json` files. Use `.theme.json` for files the build plugin should discover. Prefix a relative path that starts with a dash with `./`.
+
+The CLI validates and renders all requested templates before writing. It rejects outputs that would replace an input or write inside an input catalogue, including through symlinks. A validation failure leaves existing outputs in place. Successful runs replace the requested files, including edits. Remove obsolete outputs from the target when you stop generating them.
 
 | Option | Meaning |
 | --- | --- |
 | `--input`, `-i` | A theme JSON file or `.xcassets` catalogue. Repeat for a theme family or mixed inputs. |
 | `--bundle-root` | Directory copied intact into the bundle. Repeat for multiple folders. |
 | `--output`, `-o` | Directory for `Theme+Tokens.generated.swift` or `Theme+Assets.generated.swift`. |
-| `--output-file` | Exact output path; requires one template. |
-| `--template`, `-t` | `tokens`, `assets`, `both`, or a comma-separated list. |
+| `--output-file` | Exact output path for a single template. |
+| `--template`, `-t` | Choose `tokens` (default), `assets`, or `both` once. |
 
-`tokens` is the default. For `.xcassets`, choose `assets`. Passing `both` for catalogue-only input generates assets and warns that token generation was skipped because tokens require JSON. With mixed theme and catalogue inputs, `both` uses the JSON files for tokens and all compatible inputs for assets.
+Specify exactly one output option. The `tokens` template requires JSON and `assets` requires a catalogue. With `both`, use an output directory. Gamma routes each input to its template. If you supply only one kind of input, Gamma warns and skips the other template, leaving any previous output for it untouched.
 
 ## Generated declarations
 
@@ -117,7 +125,7 @@ The plugin and the CLI generate public members on [local asset types](tokens.md#
 - Folders with **Provides Namespace** enabled contribute to both the lookup path and the Swift member name. For example, `Actions/close.imageset` becomes `.actionsClose` with the resource name `Actions/close`. Without that setting it becomes `.close` with the name `close`.
 - Two image sets with the same qualified resource name conflict even across categories. Enable a folder namespace or rename a set. Distinct resource names must also produce unique Swift members within their category.
 
-The CLI's assets template also accepts explicit names in a theme's `assets` and `illustrations` dictionaries. The build plugin discovers assets from catalogues. URL references are created at runtime.
+Both generation methods use only `.xcassets` catalogues for bundled assets. Gamma ignores the reserved JSON keys `assets` and `illustrations`, so several theme variants can reference the same images without generating duplicate declarations. Create URL references at runtime.
 
 ## Troubleshooting Xcode
 

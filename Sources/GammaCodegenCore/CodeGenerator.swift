@@ -30,6 +30,16 @@ public enum GenerationTemplate: String, CaseIterable, Sendable {
     /// Asset and illustration alias declarations.
     case assets
 
+    /// Both the plugin and standalone command route their inputs through this classifier.
+    package init(input: URL) throws {
+        switch input.pathExtension.lowercased() {
+        case "json": self = .tokens
+        case "xcassets": self = .assets
+        default:
+            throw CodeGenerationError.invalidInput("Expected a JSON theme or .xcassets catalogue at \(input.path)")
+        }
+    }
+
     /// The default filename for generated source using this template.
     public var defaultOutputFileName: String {
         switch self {
@@ -109,15 +119,15 @@ public enum GammaCodeGenerator {
             throw CodeGenerationError.invalidInput("At least one input is required.")
         }
 
+        for url in inputURLs where try GenerationTemplate(input: url) != template {
+            let expected = template == .tokens ? "JSON theme files" : ".xcassets catalogues"
+            throw CodeGenerationError.invalidInput("The \(template.rawValue) template requires \(expected): \(url.path)")
+        }
+
         switch template {
         case .tokens:
-            guard inputURLs.allSatisfy({ $0.pathExtension.lowercased() != "xcassets" }) else {
-                throw CodeGenerationError.invalidInput(
-                    "The tokens template requires a JSON theme input; .xcassets inputs support assets only."
-                )
-            }
             let documents = try inputURLs.map { url in
-                (url: url, document: try decodeDocument(at: url))
+                (url: url, contract: try decodeContract(at: url))
             }
             try validateSharedTokenContract(documents)
             return GenerationOutput(source: try renderTokens(documents, bundleRoots: bundleRoots))
@@ -129,45 +139,18 @@ public enum GammaCodeGenerator {
 }
 
 private extension GammaCodeGenerator {
-    struct ThemeDocument: Decodable {
-        let contract: ThemeContract
-        let assets: [String: Asset]
-        let illustrations: [String: Asset]
-
-        private enum CodingKeys: String, CodingKey {
-            case assets, illustrations
-        }
-
-        init(from decoder: any Decoder) throws {
-            let theme = try RawTheme(from: decoder)
-            contract = theme.contract
-            let issues = contract.customFamilies.flatMap { theme.extensionStructureValidationIssues(forKey: $0) }
-            guard issues.isEmpty else {
-                throw DecodingError.dataCorrupted(.init(
-                    codingPath: decoder.codingPath,
-                    debugDescription: issues.map(\.description).joined(separator: "\n")
-                ))
-            }
-
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            assets = try container.decodeIfPresent([String: Asset].self, forKey: .assets) ?? [:]
-            illustrations = try container.decodeIfPresent([String: Asset].self, forKey: .illustrations) ?? [:]
-        }
-    }
-
-    struct Asset: Decodable {
-        let path: String?
-    }
-
     struct AssetEntry {
         let name: String
         let path: String
         let isIllustration: Bool
     }
 
-    static func decodeDocument(at url: URL) throws -> ThemeDocument {
+    static func decodeContract(at url: URL) throws -> ThemeContract {
         do {
-            return try JSONDecoder().decode(ThemeDocument.self, from: Data(contentsOf: url))
+            let theme = try JSONDecoder().decode(RawTheme.self, from: Data(contentsOf: url))
+            let issues = theme.contract.customFamilies.flatMap { theme.extensionStructureValidationIssues(forKey: $0) }
+            guard issues.isEmpty else { throw ThemeValidationError(issues.map(\.description)) }
+            return theme.contract
         } catch {
             throw CodeGenerationError.invalidInput(
                 "Theme validation failed at \(url.path): \(themeDecodingDescription(error))"
@@ -176,15 +159,15 @@ private extension GammaCodeGenerator {
     }
 
     static func validateSharedTokenContract(
-        _ documents: [(url: URL, document: ThemeDocument)]
+        _ documents: [(url: URL, contract: ThemeContract)]
     ) throws {
         guard documents.count > 1, let reference = documents.first else { return }
         // A validated key already contains its exact group. Empty custom families
         // produce no declarations, so comparing keys per family covers the whole API.
-        let expected = reference.document.contract
+        let expected = reference.contract
         var diagnostics: [String] = []
         for candidate in documents.dropFirst() {
-            let differences = candidate.document.contract.differences(from: expected)
+            let differences = candidate.contract.differences(from: expected)
             guard !differences.isEmpty else { continue }
             diagnostics.append("\(candidate.url.path) differs from \(reference.url.path):")
             diagnostics.append(contentsOf: differences.map { "  - \($0)" })
@@ -201,15 +184,6 @@ private extension GammaCodeGenerator {
     }
 
     static func assetEntries(at url: URL) throws -> [AssetEntry] {
-        guard url.pathExtension.lowercased() == "xcassets" else {
-            let document = try decodeDocument(at: url)
-            return document.assets.map { name, asset in
-                AssetEntry(name: name, path: asset.path ?? "\(url.path)#assets.\(name)", isIllustration: false)
-            } + document.illustrations.map { name, asset in
-                AssetEntry(name: name, path: asset.path ?? "\(url.path)#illustrations.\(name)", isIllustration: true)
-            }
-        }
-
         var entries: [AssetEntry] = []
         func visit(_ folder: URL, namespace: String, isIllustration: Bool) throws {
             let children = try FileManager.default.contentsOfDirectory(
@@ -260,10 +234,10 @@ private extension GammaCodeGenerator {
     }
 
     static func renderTokens(
-        _ documents: [(url: URL, document: ThemeDocument)],
+        _ documents: [(url: URL, contract: ThemeContract)],
         bundleRoots: [URL]
     ) throws -> String {
-        let contract = documents[0].document.contract
+        let contract = documents[0].contract
         try validateThemeResourceCollisions(documents.map(\.url))
         let custom = contract.customFamilies
         try validateThemeTypeCollisions(extensionFamilies: custom)

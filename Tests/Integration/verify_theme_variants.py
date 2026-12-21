@@ -49,6 +49,37 @@ import Gamma
     print("PASS: native font resets compile and DSText preserves localized keys, tables and comments", flush=True)
 
 
+def verify_cli(gamma, package, theme):
+    executable = Path(swift(gamma, "build", "--show-bin-path").strip()) / "gamma-codegen"
+    catalogue = package / "Protected.xcassets"
+    catalogue.mkdir()
+    metadata = catalogue / "Contents.json"
+    metadata.write_text("{}")
+    original = theme.read_bytes()
+    link = package / "Alias.swift"
+    link.symlink_to(theme)
+
+    def run(*arguments, fails=False):
+        result = subprocess.run(
+            [executable, "-i", theme, *arguments], cwd=package, text=True, capture_output=True, timeout=15
+        )
+        assert (result.returncode != 0) == fails, result
+        return result.stderr
+
+    for output in (theme, link, metadata, catalogue / "New" / "Output.swift"):
+        assert "would overwrite input" in run("-i", catalogue, "--output-file", output, fails=True)
+    assert theme.read_bytes() == original and link.is_symlink()
+    assert metadata.read_text() == "{}" and not (catalogue / "New").exists()
+    print("PASS: CLI rejects source collisions before writing anything", flush=True)
+
+    output = package / "Invalid.swift"
+    assert "Missing value" in run("--output-file", "--template", fails=True)
+    assert "Unknown template" in run("-t", ",", "--output-file", output, fails=True)
+    assert ".xcassets" in run("-t", "assets", "--output-file", output, fails=True)
+    assert not output.exists() and not (package / "--template").exists()
+    print("PASS: malformed arguments and JSON-only asset requests leave no output", flush=True)
+
+
 def verify(package):
     gamma = Path(__file__).resolve().parents[2]
     target = package / "Sources/Probe"
@@ -248,6 +279,7 @@ print("Loaded all variants", spacing.rawValue)
     swift(gamma, *cli)
     assert destination.read_bytes() == source, "CLI and build plugin produced different declarations"
     print("PASS: plugin and CLI agree and all three bundled themes load", flush=True)
+    verify_cli(gamma, package, inputs[0])
 
     # Drift in the last file must invalidate an incremental build.
     night = inputs[-1]

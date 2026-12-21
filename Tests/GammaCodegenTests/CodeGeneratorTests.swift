@@ -114,16 +114,26 @@ struct CodeGeneratorTests {
         }
     }
 
-    @Test("CLI theme asset declarations generate the same typed local resources")
-    func declaredAssets() throws {
+    @Test("Legacy JSON asset names are ignored for tokens and cannot generate bundled assets")
+    func assetsRequireCatalogues() throws {
         try withTemporaryDirectory { directory in
             let file = directory.appendingPathComponent("Brand.theme.json")
             try write(validThemeDocument(extensions: [
                 "assets": ["close": [:]], "illustrations": ["empty-state": [:]],
             ]), to: file)
-            let source = try GammaCodeGenerator.generate(inputURL: file, template: .assets).source
-            #expect(source.contains("static let close = Self(resource: .init(name: \"close\""))
-            #expect(source.contains("static let emptyState = Self(resource: .init(name: \"empty-state\""))
+            let source = try GammaCodeGenerator.generate(inputURL: file, template: .tokens).source
+            #expect(!source.contains("close"))
+            #expect(!source.contains("emptyState"))
+            #expect(throws: CodeGenerationError.self) {
+                try GammaCodeGenerator.generate(inputURL: file, template: .assets)
+            }
+            let catalogue = directory.appendingPathComponent("Icons.xcassets")
+            #expect(throws: CodeGenerationError.self) {
+                try GammaCodeGenerator.generate(inputURLs: [catalogue, file], template: .assets)
+            }
+            #expect(throws: CodeGenerationError.self) {
+                try GammaCodeGenerator.generate(inputURL: catalogue, template: .tokens)
+            }
         }
     }
 
@@ -637,6 +647,7 @@ struct CodeGeneratorTests {
         let options = try CodeGenerationCommandOptions(arguments: [
             "--input", "BrandA.theme.json",
             "--input", "BrandB.theme.json",
+            "-i", "Images.xcassets",
             "--output", "Generated",
             "--template", "both",
         ])
@@ -644,15 +655,64 @@ struct CodeGeneratorTests {
         #expect(options.inputURLs.map(\.lastPathComponent) == [
             "BrandA.theme.json",
             "BrandB.theme.json",
+            "Images.xcassets",
         ])
         #expect(options.templates == [.tokens, .assets])
-        #expect(options.outputDirectoryURL?.lastPathComponent == "Generated")
+        #expect(try options.outputURL(for: .tokens).lastPathComponent == "Theme+Tokens.generated.swift")
+        #expect(try options.outputURL(for: .assets).lastPathComponent == "Theme+Assets.generated.swift")
     }
 
-    @Test("CLI rejects unsupported templates")
-    func commandOptionsRejectUnsupportedTemplates() {
+    @Test("CLI requires one exact template name", arguments: [
+        "react", "", " ", ",", "tokens,", ",assets", "tokens,assets", "tokens,tokens", " both",
+    ])
+    func invalidTemplates(_ name: String) {
         #expect(throws: CodeGenerationCLIError.self) {
-            try CodeGenerationCommandOptions(arguments: ["--template", "react"])
+            try CodeGenerationCommandOptions(arguments: ["-i", "App.theme.json", "-o", "Gen", "-t", name])
+        }
+    }
+
+    @Test("CLI rejects missing values and conflicting output and template flags", arguments: [
+        [], ["-i", "App.json"], ["-o", "Gen"], ["-i", "App.json", "--output-file", "--template"],
+        ["-i", "App.json", "-o", "Gen", "--input", "--help"], ["--input", "", "-o", "Gen"],
+        ["-i", "App.json", "-o", "Gen", "--bundle-root", "-t"], ["-i", "App.json", "-o", "Gen", "-t"],
+        ["-i", "App.json", "-o", "Gen", "--output", "More"],
+        ["-i", "App.json", "-o", "Gen", "--output-file", "File.swift"],
+        ["-i", "App.json", "-o", "Gen", "-t", "tokens", "--template", "assets"],
+        ["-i", "App.json", "--output-file", "File.swift", "--template", "both"],
+    ])
+    func invalidOptions(_ arguments: [String]) {
+        #expect(throws: CodeGenerationCLIError.self) {
+            try CodeGenerationCommandOptions(arguments: arguments)
+        }
+    }
+
+    @Test("CLI protects inputs by path and file identity, including nested catalogue output")
+    func protectedOutputs() throws {
+        try withTemporaryDirectory { directory in
+            let theme = directory.appendingPathComponent("Base.theme.json")
+            let hardLink = directory.appendingPathComponent("same-file.swift")
+            let symlink = directory.appendingPathComponent("linked.swift")
+            let catalogue = directory.appendingPathComponent("Icons.xcassets")
+            let folderLink = directory.appendingPathComponent("linked-folder")
+            let manager = FileManager.default
+            try write(validThemeDocument(), to: theme)
+            try manager.linkItem(at: theme, to: hardLink)
+            try manager.createSymbolicLink(at: symlink, withDestinationURL: theme)
+            try manager.createDirectory(at: catalogue, withIntermediateDirectories: true)
+            try manager.createSymbolicLink(at: folderLink, withDestinationURL: catalogue)
+            let inputs = ["-i", theme.path, "-i", catalogue.path]
+            for path in [
+                theme.path, directory.path + "/unused/../Base.theme.json", hardLink.path, symlink.path,
+                catalogue.path + "/Contents.json", folderLink.path + "/New/Output.swift",
+            ] {
+                let options = try CodeGenerationCommandOptions(arguments: inputs + ["--output-file", path])
+                #expect(throws: CodeGenerationCLIError.self) { try options.outputURL(for: .tokens) }
+            }
+            let inside = try CodeGenerationCommandOptions(arguments: inputs + ["-o", folderLink.path])
+            #expect(throws: CodeGenerationCLIError.self) { try inside.outputURL(for: .tokens) }
+            let sibling = directory.appendingPathComponent("Icons.xcassets.generated.swift")
+            let safe = try CodeGenerationCommandOptions(arguments: inputs + ["--output-file", sibling.path])
+            #expect(try safe.outputURL(for: .tokens).path == sibling.path)
         }
     }
 

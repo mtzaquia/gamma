@@ -23,74 +23,84 @@
 import Foundation
 
 package struct CodeGenerationCommandOptions {
-    package var inputURLs: [URL] = []
-    package var bundleRoots: [URL] = []
-    package var outputDirectoryURL: URL?
-    package var outputFileURL: URL?
-    package var templates: [GenerationTemplate] = []
-    package var showsHelp = false
+    package private(set) var inputURLs: [URL] = []
+    package private(set) var bundleRoots: [URL] = []
+    package private(set) var templates: [GenerationTemplate] = []
+    package private(set) var showsHelp = false
+    private var output: URL?
+    private var exactFile = false
 
     package init(arguments: [String]) throws {
-        var index = 0
-        while index < arguments.count {
-            let argument = arguments[index]
-            switch argument {
+        var remaining = arguments[...]
+        while let option = remaining.popFirst() {
+            func value() throws -> String {
+                guard let next = remaining.popFirst(), !next.hasPrefix("-"),
+                      !next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw CodeGenerationCLIError("Missing value for \(option)")
+                }
+                return next
+            }
+
+            switch option {
             case "-h", "--help":
                 showsHelp = true
-                index += 1
             case "-i", "--input":
-                inputURLs.append(
-                    URL(fileURLWithPath: try value(after: argument, arguments: arguments, index: &index))
-                )
+                inputURLs.append(URL(fileURLWithPath: try value()))
             case "--bundle-root":
-                let path = try value(after: argument, arguments: arguments, index: &index)
-                bundleRoots.append(URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL)
-            case "-o", "--output":
-                outputDirectoryURL = URL(
-                    fileURLWithPath: try value(after: argument, arguments: arguments, index: &index),
-                    isDirectory: true
-                )
-            case "--output-file":
-                outputFileURL = URL(
-                    fileURLWithPath: try value(after: argument, arguments: arguments, index: &index)
-                )
+                bundleRoots.append(URL(fileURLWithPath: try value(), isDirectory: true).standardizedFileURL)
+            case "-o", "--output", "--output-file":
+                guard output == nil else {
+                    throw CodeGenerationCLIError("Specify only one --output or --output-file")
+                }
+                exactFile = option == "--output-file"
+                output = URL(fileURLWithPath: try value(), isDirectory: !exactFile)
             case "-t", "--template":
-                templates = try parseTemplates(
-                    try value(after: argument, arguments: arguments, index: &index)
-                )
+                guard templates.isEmpty else { throw CodeGenerationCLIError("Specify --template only once") }
+                let name = try value()
+                if name == "both" {
+                    templates = [.tokens, .assets]
+                } else if let template = GenerationTemplate(rawValue: name) {
+                    templates = [template]
+                } else {
+                    throw CodeGenerationCLIError("Unknown template \(name.debugDescription). Use tokens, assets or both.")
+                }
             default:
-                throw CodeGenerationCLIError("Unknown argument: \(argument)")
+                throw CodeGenerationCLIError("Unknown argument: \(option)")
             }
+        }
+
+        guard !showsHelp else { return }
+        guard !inputURLs.isEmpty else { throw CodeGenerationCLIError("--input is required") }
+        guard output != nil else { throw CodeGenerationCLIError("--output or --output-file is required") }
+        if templates.isEmpty { templates = [.tokens] }
+        if exactFile && templates.count != 1 {
+            throw CodeGenerationCLIError("--output-file requires exactly one template")
         }
     }
 
-    private func value(
-        after option: String,
-        arguments: [String],
-        index: inout Int
-    ) throws -> String {
-        let valueIndex = index + 1
-        guard arguments.indices.contains(valueIndex) else {
-            throw CodeGenerationCLIError("Missing value for \(option)")
-        }
-        index += 2
-        return arguments[valueIndex]
-    }
+    package func outputURL(for template: GenerationTemplate) throws -> URL {
+        guard let output else { throw CodeGenerationCLIError("--output or --output-file is required") }
+        let destination = (exactFile ? output : output.appendingPathComponent(template.defaultOutputFileName))
+            .standardizedFileURL
 
-    private func parseTemplates(_ value: String) throws -> [GenerationTemplate] {
-        let names = value == "both"
-            ? ["tokens", "assets"]
-            : value.split(separator: ",").map(String.init)
-        return try names.map { name in
-            guard let template = GenerationTemplate(
-                rawValue: name.trimmingCharacters(in: .whitespaces)
-            ) else {
-                throw CodeGenerationCLIError(
-                    "Unknown template \(name.debugDescription); use tokens, assets, or both"
-                )
-            }
-            return template
+        // A new output can still be inside a catalogue via a symlinked folder.
+        // Resolve its nearest existing ancestor before comparing paths.
+        var existing = destination
+        while existing.pathComponents.count > 1 && !FileManager.default.fileExists(atPath: existing.path) {
+            existing.deleteLastPathComponent()
         }
+        let resolved = existing.resolvingSymlinksInPath()
+        let identity = try? resolved.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
+        for input in inputURLs {
+            let source = input.resolvingSymlinksInPath()
+            let sourceID = try? source.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
+            if destination.pathComponents.starts(with: input.standardizedFileURL.pathComponents)
+                || resolved.pathComponents.starts(with: source.pathComponents)
+                || identity?.isEqual(sourceID) == true {
+                throw CodeGenerationCLIError("Output \(destination.path) would overwrite input \(input.path)")
+            }
+        }
+        return destination
     }
 
     package static let help = """
@@ -100,7 +110,7 @@ package struct CodeGenerationCommandOptions {
           --bundle-root PATH    Folder copied into the resource bundle; repeatable
       -o, --output PATH         Output directory
           --output-file PATH    Exact output file; requires one template
-      -t, --template TYPE       tokens, assets, both, or a comma-separated list
+      -t, --template TYPE       tokens (default), assets, or both
       -h, --help                Show this help
     """
 }

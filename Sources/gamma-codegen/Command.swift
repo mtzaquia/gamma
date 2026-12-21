@@ -48,47 +48,25 @@ struct GammaCodegenCommand {
     }
 
     private static func generate(options: CodeGenerationCommandOptions) throws {
-        guard !options.inputURLs.isEmpty else {
-            throw CodeGenerationCLIError("--input is required")
-        }
-
-        var templates = options.templates.isEmpty ? [.tokens] : options.templates
-        let themeInputs = options.inputURLs.filter {
-            $0.pathExtension.caseInsensitiveCompare("xcassets") != .orderedSame
-        }
-        if themeInputs.isEmpty {
-            guard templates.contains(.assets) else {
-                throw CodeGenerationCLIError(
-                    "The tokens template requires a JSON theme input; .xcassets inputs support assets only."
-                )
-            }
-            if templates.contains(.tokens) {
-                writeToStandardError(
-                    "warning: skipping the tokens template because the input is an .xcassets catalogue\n"
-                )
-                templates.removeAll { $0 == .tokens }
-            }
-        }
-
-        if options.outputFileURL != nil, templates.count != 1 {
-            throw CodeGenerationCLIError("--output-file requires exactly one template")
-        }
-        guard options.outputDirectoryURL != nil || options.outputFileURL != nil else {
-            throw CodeGenerationCLIError("--output or --output-file is required")
-        }
+        let grouped = try Dictionary(grouping: options.inputURLs, by: GenerationTemplate.init(input:))
+        var outputs: [(URL, String, [URL])] = []
 
         // Validate and render every requested template before replacing any existing output.
-        let outputs = try templates.map { template in
-            let inputs = template == .tokens ? themeInputs : options.inputURLs
+        for template in options.templates {
+            guard let inputs = grouped[template] else {
+                let required = template == .tokens ? "a JSON theme" : "an .xcassets catalogue"
+                let message = "The \(template.rawValue) template requires \(required)"
+                guard options.templates.count > 1 else { throw CodeGenerationCLIError(message) }
+                writeToStandardError("warning: \(message). Skipping \(template.rawValue).\n")
+                continue
+            }
+            let outputURL = try options.outputURL(for: template)
             let result = try GammaCodeGenerator.generate(
                 inputURLs: inputs,
                 template: template,
                 bundleRoots: options.bundleRoots
             )
-
-            let outputURL = options.outputFileURL
-                ?? options.outputDirectoryURL!.appendingPathComponent(template.defaultOutputFileName)
-            return (outputURL, result.source, inputs)
+            outputs.append((outputURL, result.source, inputs))
         }
 
         for (outputURL, source, inputs) in outputs {
