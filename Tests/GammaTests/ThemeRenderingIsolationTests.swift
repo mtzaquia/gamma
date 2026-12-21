@@ -62,7 +62,7 @@ struct ThemeRenderingIsolationTests {
         #expect(environment.theme == .empty)
         #expect(environment.themeModeResolver.modes(for: context).units == "default")
         #expect(environment.themeExtensions.count == 0)
-        #expect(!environment.themeFontRegistration.isPending)
+        #expect(!environment.themeFontsPending)
         #expect(environment.themeFontLineHeight == nil)
 
         environment.theme = theme
@@ -73,7 +73,7 @@ struct ThemeRenderingIsolationTests {
             modeResolver: environment.themeModeResolver,
             context: context,
             extensions: environment.themeExtensions,
-            fontRegistration: environment.themeFontRegistration
+            fontsPending: environment.themeFontsPending
         )
         #expect(snapshot.modes == modeResolver.modes(for: context))
         #expect(snapshot.modes.fonts.primary == "default")

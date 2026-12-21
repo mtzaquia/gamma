@@ -49,6 +49,14 @@ The [override JSON format](docs/overrides.md) stays the same. Each replacement m
 
 For [complete server themes](docs/tokens.md#server-provided-themes-and-fonts), call `try candidate.validate(against: bundledTheme)` before publishing. This checks exact alias compatibility, selected modes and font availability. Pass custom selections and registered families when applicable.
 
+## Font registration and rendering
+
+Existing `.theme(..., fontURLs:)` calls continue to work. A bundled resource and a decoded theme each have one overload with a default resolver. Colors and layout apply on the first render. Registration refreshes text in place. Temporary fallback faces and incomplete cascades stay out of the font cache, so cancelling a view cannot leave a stale fallback for later readers.
+
+Use `"fontName": "system"` for the platform default at the token's own size. Existing named faces keep their PostScript identifiers. The fallback for a missing token uses the preferred system body style. See [the shared font format](docs/themes.md#share-a-theme-across-ios-and-android).
+
+Core Text now registers local files by URL. Keep each file in place and unchanged for the lifetime of the process.
+
 ## Code generation
 
 Gamma 3 removes `GammaGeneratePlugin` and the `swift package generate-gamma` command. Choose one of these paths for each target.

@@ -126,10 +126,7 @@ nonisolated extension RawTheme {
                 }
 
                 if validatesFontAvailability,
-                   !PlatformFontAvailabilityBackend().isFontAvailable(
-                    named: value.fontName,
-                    size: value.fontSize
-                ) {
+                   ThemeFont.face(named: value.fontName, size: value.fontSize) == nil {
                     issues.append(.init(
                         path: "fonts.\(token).modes.\(mode).fontName",
                         message: "PostScript name \(value.fontName.inspecting) is not available to this process"

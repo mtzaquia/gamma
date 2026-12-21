@@ -69,7 +69,7 @@ Add `App.theme.json` to the target. The `.theme.json` suffix lets the build plug
       "modes": {
         "default": {
           "fontSize": 17,
-          "fontName": "Helvetica",
+          "fontName": "system",
           "lineHeight": 24,
           "letterSpacing": 0,
           "textCase": "ORIGINAL"
@@ -133,7 +133,7 @@ ContentView()
   )
 ```
 
-Gamma renders immediately with system fallbacks for unavailable faces, registers the supplied files asynchronously, and then refreshes affected text in place. Once registration finishes, it checks that the resolver-selected primary and cascade PostScript names are available. The app only needs to provide local URLs; it does not need a second font manifest.
+The example theme uses `"fontName": "system"`, so it needs no font files. For [named faces](themes.md#fonts), supply local URLs for any fonts the app needs to register. Gamma applies the colors and layout immediately, uses a system face for missing fonts, and refreshes text in place after registration.
 
 Use `try ThemeResource.app.load(from:)` directly only when missing or malformed bundled configuration is recoverable and the app wants to present its own fallback UI.
 

@@ -40,7 +40,10 @@ let package = Package(
         .testTarget(
             name: "GammaTests",
             dependencies: ["Gamma"],
-            resources: [.process("Resources")],
+            resources: [
+                .process("Resources"),
+                .copy("../../SampleApp/SampleApp/Fonts"),
+            ],
             swiftSettings: defaultSwiftSettings
         ),
         .testTarget(

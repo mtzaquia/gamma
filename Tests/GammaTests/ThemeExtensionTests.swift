@@ -245,7 +245,7 @@ struct ThemeExtensionTests {
                     horizontalSizeClass: nil
                 ),
                 extensions: ThemeExtensionRegistrations([ReferenceGradients.self]),
-                fontRegistration: .ready
+                fontsPending: false
             )
             let proxy = ThemeProxy(snapshot: snapshot)
             let alias = Theme.Alias<ReferenceGradients>(rawValue: "brand/hero")

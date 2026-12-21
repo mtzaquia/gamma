@@ -22,13 +22,6 @@
 
 import SwiftUI
 
-nonisolated struct ThemeFontRegistrationContext: Hashable, Sendable {
-    static let ready = Self(revision: 0, isPending: false)
-
-    let revision: Int
-    let isPending: Bool
-}
-
 nonisolated extension EnvironmentValues {
     var theme: RawTheme {
         get { self[ThemeKey.self] }
@@ -45,7 +38,7 @@ nonisolated extension EnvironmentValues {
         set { self[ThemeExtensionsKey.self] = newValue }
     }
 
-    var themeFontRegistration: ThemeFontRegistrationContext {
+    var themeFontsPending: Bool {
         get { self[ThemeFontRegistrationKey.self] }
         set { self[ThemeFontRegistrationKey.self] = newValue }
     }
@@ -69,7 +62,7 @@ nonisolated private enum ThemeExtensionsKey: EnvironmentKey {
 }
 
 nonisolated private enum ThemeFontRegistrationKey: EnvironmentKey {
-    static let defaultValue = ThemeFontRegistrationContext.ready
+    static let defaultValue = false
 }
 
 nonisolated private enum ThemeFontLineHeightKey: EnvironmentKey {

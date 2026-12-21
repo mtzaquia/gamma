@@ -168,7 +168,7 @@ private var bodyAttributes: AttributeContainer {
 
 ## Register custom fonts
 
-Pass local font-file URLs when installing the theme. Gamma renders the themed subtree immediately, using the system fallback for unavailable faces while it registers each supplied font asynchronously. The affected text refreshes in place after registration without replacing descendant view state.
+Pass local font-file URLs when installing the theme. Colors, layout tokens and default text styling take effect on the first render. While registration runs, text uses a system face at the token's scaled size for a missing primary face. Gamma adds available cascades in order. When registration finishes, text refreshes in place without resetting descendant view state. Glyph widths can change, so lines can wrap differently.
 
 ```swift
 AppRoot()
@@ -181,9 +181,9 @@ AppRoot()
 
 `AppFonts.urls` is simply an application-owned collection of bundled or downloaded local file URLs. It is not a Gamma manifest and does not need to duplicate names from the JSON.
 
-The JSON `fontName` is already the contract: it must be the face's PostScript name, not necessarily its filename. No separate font manifest is required.
+Use [`fontName`](themes.md#fonts) to select `"system"` or a specific face by PostScript name. Only supply files for faces that need registration. Keep each file at its original URL and leave its contents unchanged for the lifetime of the process.
 
-Registration is idempotent for the lifetime of the process. Repeated SwiftUI body evaluations do not reread the same successful URL, the same PostScript name supplied from different cache URLs is registered only once, and a font already registered by the app or another framework is treated as available.
+Gamma serializes registrations across views and remembers up to 128 successful local URLs. When a new file contains only faces already available in the process, Gamma skips registration. Cancelling a view task leaves process-wide font registration intact.
 
 Supplied files are first validated independently, so system fonts and faces registered elsewhere do not need entries in `fontURLs`. Gamma defers font-availability validation while registration is pending. After registration, it checks every resolver-selected primary and cascade `fontName` through UIKit on iOS or AppKit on macOS. An unavailable PostScript name joins the consolidated theme diagnostic and triggers a debug assertion. Enable trace diagnostics while integrating custom faces to compare discovered PostScript names with the JSON.
 

@@ -105,7 +105,7 @@ struct ThemeResourceModifierTests {
         #expect(first.unit == 12)
         #expect(first.colorAlpha == 1)
         #expect(first.theme == ThemeResourceCache.load(resource, from: .module))
-        #expect(first.registration == .ready)
+        #expect(!first.fontsPending)
     }
 
     @Test("Separate installations share a cached RawTheme identity")
@@ -136,14 +136,14 @@ struct ThemeResourceModifierTests {
                 extensions: [ResourceExtras.self]
             )
             .environment(\.theme, inherited)
-            .environment(\.themeFontRegistration, .init(revision: 7, isPending: true))
+            .environment(\.themeFontsPending, true)
         let window = makeWindow(view)
         defer { window.isHidden = true }
         let first = try #require(observations.first)
         #expect(first.unit == 36)
         #expect(first.colorAlpha == 1)
         #expect(first.extra == 1)
-        #expect(first.registration == .ready)
+        #expect(!first.fontsPending)
         #expect(observations.allSatisfy { $0.unit == 36 })
     }
 
@@ -230,13 +230,13 @@ struct ThemeResourceModifierTests {
         defer { window.isHidden = true }
         let first = try #require(observations.first)
         #expect(first.unit == 12)
-        #expect(first.registration == .init(revision: 0, isPending: true))
+        #expect(first.fontsPending)
 
-        for _ in 0..<100 where observations.last?.registration.isPending != false {
+        for _ in 0..<100 where observations.last?.fontsPending != false {
             try await Task.sleep(for: .milliseconds(10))
             window.layoutIfNeeded()
         }
-        #expect(observations.last?.registration == .init(revision: 1, isPending: false))
+        #expect(observations.last?.fontsPending == false)
 
         // A subsequent body evaluation must not restart the completed task.
         model.renderPass += 1
@@ -246,7 +246,7 @@ struct ThemeResourceModifierTests {
         try await Task.sleep(for: .milliseconds(30))
         window.layoutIfNeeded()
         #expect(observations.last?.renderPass == 1)
-        #expect(observations.last?.registration == .init(revision: 1, isPending: false))
+        #expect(observations.last?.fontsPending == false)
         #expect(observations.allSatisfy { $0.unit == 12 && $0.theme == first.theme })
         #expect(Set(observations.map(\.identity)).count == 1)
     }
@@ -287,13 +287,13 @@ struct ThemeResourceModifierTests {
         let controller = UIHostingController(rootView: root())
         let window = makeWindow(controller: controller)
         defer { window.isHidden = true }
-        for _ in 0..<100 where observations.last?.registration.isPending != false {
+        for _ in 0..<100 where observations.last?.fontsPending != false {
             try await Task.sleep(for: .milliseconds(10))
             window.layoutIfNeeded()
         }
         let first = try #require(observations.last)
         #expect(first.unit == 36)
-        #expect(first.registration == .init(revision: 1, isPending: false))
+        #expect(!first.fontsPending)
         let count = observations.count
         model.otherUnitMode = true
         controller.rootView = root()
@@ -302,8 +302,8 @@ struct ThemeResourceModifierTests {
         try await Task.sleep(for: .milliseconds(60))
         window.layoutIfNeeded()
         #expect(observations.last?.unit == 48)
-        #expect(observations.dropFirst(count).allSatisfy { !$0.registration.isPending })
-        #expect(observations.last?.registration.revision == 1)
+        #expect(observations.dropFirst(count).allSatisfy { !$0.fontsPending })
+        #expect(observations.last?.fontsPending == false)
     }
 
     private func makeWindow(_ view: some View) -> UIWindow {
@@ -327,7 +327,7 @@ private struct ResourceObservation {
     let extra: Int?
     let theme: RawTheme
     let identity: UUID
-    let registration: ThemeFontRegistrationContext
+    let fontsPending: Bool
     let renderPass: Int
 }
 
@@ -342,7 +342,7 @@ private struct ResourceUnitProbe: View {
     @ThemeReader private var theme
     @State private var identity = UUID()
     @Environment(\.theme) private var rawTheme: RawTheme
-    @Environment(\.themeFontRegistration) private var registration
+    @Environment(\.themeFontsPending) private var fontsPending
 
     var renderPass = 0
     let onResolve: (ResourceObservation) -> Void
@@ -358,7 +358,7 @@ private struct ResourceUnitProbe: View {
             extra: extra,
             theme: rawTheme,
             identity: identity,
-            registration: registration,
+            fontsPending: fontsPending,
             renderPass: renderPass
         ))
         return Color.clear

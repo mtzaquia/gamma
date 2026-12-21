@@ -24,165 +24,73 @@ import GammaSchema
 import SwiftUI
 
 public extension View {
-    /// Loads a generated bundled theme and injects it into the view hierarchy.
+    /// Installs a bundled theme on the first render and registers supplied fonts asynchronously.
     ///
-    /// The decoded value is cached by resource and bundle so repeated SwiftUI
-    /// body evaluations do not reread the JSON or create new theme identities.
-    /// The theme is available on the subtree's first body evaluation. The first
-    /// use decodes the local JSON synchronously on the main actor; later uses
-    /// reuse the cached value. Supplied fonts register asynchronously; text uses
-    /// the system fallback until registration completes and refreshes in place.
-    /// Resource, resolver, and family changes activate on the same view update.
-    /// Use ``ThemeResource/load(from:)`` directly when loading failure is recoverable.
+    /// The first load decodes the resource synchronously. Subsequent installations
+    /// reuse its identity. An unreadable resource triggers a precondition failure.
+    /// Use ``ThemeResource/load(from:)`` when the app needs to handle loading errors.
     ///
     /// - Parameters:
-    ///   - resource: The generated theme resource to install.
-    ///   - bundle: The bundle that contains the resource.
-    ///   - fontURLs: Local font-file URLs to register after mounting the content.
-    func theme(
+    ///   - resource: The generated theme resource.
+    ///   - bundle: The bundle containing the resource.
+    ///   - modeResolver: Selects token modes for each reader's environment.
+    ///   - extensions: Custom families to validate during installation.
+    ///   - fontURLs: Local font files to keep in place for the lifetime of the process.
+    func theme<Resolver: ThemeModeResolving>(
         _ resource: ThemeResource,
         bundle: Bundle = .main,
-        fontURLs: [URL] = []
-    ) -> some View {
-        ThemeInstallationView(
-            content: self,
-            theme: ThemeResourceCache.load(resource, from: bundle),
-            modeResolver: DefaultThemeModeResolver(),
-            extensions: [],
-            fontURLs: fontURLs
-        )
-    }
-
-    /// Loads a generated bundled theme with custom mode and family support.
-    ///
-    /// The decoded value is cached by resource and bundle, preserving its identity.
-    /// The theme is available on the subtree's first body evaluation. The first
-    /// use decodes the local JSON synchronously on the main actor; later uses
-    /// reuse the cached value. Supplied fonts register asynchronously; text uses
-    /// the system fallback until registration completes and refreshes in place.
-    /// Resource, resolver, and family changes activate on the same view update.
-    ///
-    /// - Parameters:
-    ///   - resource: The generated theme resource to install.
-    ///   - bundle: The bundle that contains the resource.
-    ///   - modeResolver: The policy that selects built-in and custom token modes.
-    ///   - extensions: Consumer-defined token families to validate during installation.
-    ///   - fontURLs: Local font-file URLs to register after mounting the content.
-    func theme<ModeResolver: ThemeModeResolving>(
-        _ resource: ThemeResource,
-        bundle: Bundle = .main,
-        modeResolver: ModeResolver,
+        modeResolver: Resolver = DefaultThemeModeResolver(),
         extensions: [any ThemeExtension.Type] = [],
         fontURLs: [URL] = []
     ) -> some View {
-        ThemeInstallationView(
-            content: self,
-            theme: ThemeResourceCache.load(resource, from: bundle),
+        theme(
+            ThemeResourceCache.load(resource, from: bundle),
             modeResolver: modeResolver,
             extensions: extensions,
             fontURLs: fontURLs
         )
     }
 
-    /// Injects a theme into the view hierarchy, applying default font and text colors.
+    /// Installs a decoded theme immediately, including its default text styles.
     ///
-    /// The decoded theme is available to the subtree immediately. Supplied
-    /// fonts register asynchronously; text uses the system fallback until
-    /// registration completes and then refreshes without replacing the subtree.
-    ///
-    /// - Parameters:
-    ///   - rawTheme: The decoded theme to activate.
-    ///   - fontURLs: Local font-file URLs to register after mounting the content.
-    func theme(
-        _ rawTheme: RawTheme,
-        fontURLs: [URL] = []
-    ) -> some View {
-        ThemeInstallationView(
-            content: self,
-            theme: rawTheme,
-            modeResolver: DefaultThemeModeResolver(),
-            extensions: [],
-            fontURLs: fontURLs
-        )
-    }
-
-    /// Injects a theme, mode resolver, and consumer-defined token families.
-    ///
-    /// The decoded theme is available to the subtree immediately. Supplied
-    /// fonts register asynchronously; text uses the system fallback until
-    /// registration completes and then refreshes without replacing the subtree.
+    /// Colors and layout tokens apply on the first render. Text uses a system
+    /// face at the token's size while a named font is unavailable. Registration
+    /// refreshes text in place and preserves descendant view state.
     ///
     /// - Parameters:
-    ///   - rawTheme: The decoded theme to activate.
-    ///   - modeResolver: The policy that selects built-in and custom token modes.
-    ///   - extensions: Consumer-defined token families to validate during installation.
-    ///   - fontURLs: Local font-file URLs to register after mounting the content.
-    func theme<ModeResolver: ThemeModeResolving>(
-        _ rawTheme: RawTheme,
-        modeResolver: ModeResolver,
+    ///   - theme: The complete theme to activate.
+    ///   - modeResolver: Selects token modes for each reader's environment.
+    ///   - extensions: Custom families to validate during installation.
+    ///   - fontURLs: Local font files to keep in place for the lifetime of the process.
+    func theme<Resolver: ThemeModeResolving>(
+        _ theme: RawTheme,
+        modeResolver: Resolver = DefaultThemeModeResolver(),
         extensions: [any ThemeExtension.Type] = [],
         fontURLs: [URL] = []
     ) -> some View {
-        ThemeInstallationView(
-            content: self,
-            theme: rawTheme,
-            modeResolver: modeResolver,
-            extensions: extensions,
-            fontURLs: fontURLs
-        )
+        modifier(ThemeModifier(defaults: theme.defaults))
+            .environment(\.theme, theme)
+            .environment(\.themeModeResolver, modeResolver)
+            .environment(\.themeExtensions, ThemeExtensionRegistrations(extensions))
+            .modifier(FontRegistration(urls: fontURLs))
     }
 }
 
-private struct ThemeInstallationView<Content: View, ModeResolver: ThemeModeResolving>: View {
-    @State private var fontRegistrationRevision = 0
-    @State private var completedFontURLs: [URL] = []
+private struct FontRegistration: ViewModifier {
+    @State private var completed: [URL] = []
+    let urls: [URL]
 
-    let content: Content
-    let theme: RawTheme
-    let modeResolver: ModeResolver
-    let extensions: ThemeExtensionRegistrations
-    let fontURLs: [URL]
-
-    var body: some View {
-        let fontRegistration = ThemeFontRegistrationContext(
-            revision: fontRegistrationRevision,
-            isPending: !fontURLs.isEmpty && completedFontURLs != fontURLs
-        )
-
+    func body(content: Content) -> some View {
         content
-            .modifier(ThemeModifier(defaults: theme.defaults))
-            .environment(\.theme, theme)
-            .environment(\.themeModeResolver, modeResolver)
-            .environment(\.themeExtensions, extensions)
-            .environment(\.themeFontRegistration, fontRegistration)
-            .task(id: fontURLs) {
-                guard !fontURLs.isEmpty else { return }
-                let postScriptNames = await Registrar.registerFonts(at: fontURLs)
-
+            .environment(\.themeFontsPending, !urls.isEmpty && urls != completed)
+            .task(id: urls) {
+                guard !urls.isEmpty, urls != completed else { return }
+                await Registrar.registerFonts(at: urls)
                 guard !Task.isCancelled else { return }
-                ThemeProxyCache.invalidateFonts(named: postScriptNames)
-
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    fontRegistrationRevision &+= 1
-                    completedFontURLs = fontURLs
-                }
+                withTransaction(transaction) { completed = urls }
             }
-    }
-
-    init(
-        content: Content,
-        theme: RawTheme,
-        modeResolver: ModeResolver,
-        extensions: [any ThemeExtension.Type],
-        fontURLs: [URL]
-    ) {
-        self.content = content
-        self.theme = theme
-        self.modeResolver = modeResolver
-        self.extensions = ThemeExtensionRegistrations(extensions)
-        self.fontURLs = fontURLs
     }
 }
 

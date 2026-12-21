@@ -31,16 +31,15 @@ public extension View {
 
 private struct ThemeFontModifier: ViewModifier {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.themeFontRegistration) private var fontRegistration
+    @Environment(\.themeFontsPending) private var pending
 
     let themeFont: ThemeFont?
 
     func body(content: Content) -> some View {
+        // A stored ThemeFont also needs to refresh when its face becomes available.
+        let _ = pending
         content
-            .font(themeFont?.font(
-                for: dynamicTypeSize,
-                registrationRevision: fontRegistration.revision
-            ))
+            .font(themeFont?.font(for: dynamicTypeSize))
             .lineSpacing(themeFont?.lineSpacing(for: dynamicTypeSize) ?? .zero)
             .kerning(themeFont?.kerning(for: dynamicTypeSize) ?? 0)
             .textCase(themeFont?.textCase)

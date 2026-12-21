@@ -20,34 +20,7 @@
 //  SOFTWARE.
 //
 
-import SwiftUI
 import os
-
-/// Includes the text style because each style has its own Dynamic Type curve.
-nonisolated struct ThemeFontCacheKey: Hashable, Sendable {
-    let fontName: String
-    let cascadeFontNames: [String]
-    let size: CGFloat
-    let dynamicTypeSize: DynamicTypeSize
-    let registrationRevision: Int
-    let textStyle: ThemeFontTextStyle
-
-    init(
-        fontName: String,
-        cascadeFontNames: [String],
-        size: CGFloat,
-        dynamicTypeSize: DynamicTypeSize,
-        registrationRevision: Int = 0,
-        textStyle: ThemeFontTextStyle = .body
-    ) {
-        self.fontName = fontName
-        self.cascadeFontNames = cascadeFontNames
-        self.size = size
-        self.dynamicTypeSize = dynamicTypeSize
-        self.registrationRevision = registrationRevision
-        self.textStyle = textStyle
-    }
-}
 
 /// A small LRU cache. Token data can be server-driven, so every cache has an
 /// explicit bound instead of retaining every theme and override ever observed.
@@ -89,44 +62,5 @@ nonisolated final class BoundedCache<Key: Hashable & Sendable, Value: Sendable>:
         set { state.withLock { $0.store(newValue, for: key, limit: countLimit) } }
     }
 
-    /// Makes lookup and creation atomic with respect to cache invalidation.
-    func value(for key: Key, create: @Sendable () -> Value) -> Value {
-        state.withLock { state in
-            if let value = state.lookup(key) { return value }
-            let value = create()
-            state.store(value, for: key, limit: countLimit)
-            return value
-        }
-    }
-
     var count: Int { state.withLock { $0.entries.count } }
-
-    func removeAll(where shouldRemove: @Sendable (Key) -> Bool) {
-        state.withLock { state in
-            for key in state.entries.keys.filter(shouldRemove) {
-                state.entries.removeValue(forKey: key)
-            }
-        }
-    }
-}
-
-nonisolated enum ThemeProxyCache {
-#if canImport(UIKit)
-    static let uiFontCache = BoundedCache<ThemeFontCacheKey, UIFont>(countLimit: 256)
-#endif
-    static let swiftUIFontCache = BoundedCache<ThemeFontCacheKey, Font>(countLimit: 256)
-
-    static func invalidateFonts(named postScriptNames: Set<String>) {
-        guard !postScriptNames.isEmpty else { return }
-
-        let usesInvalidatedFont: @Sendable (ThemeFontCacheKey) -> Bool = { key in
-            postScriptNames.contains(key.fontName)
-                || !postScriptNames.isDisjoint(with: key.cascadeFontNames)
-        }
-
-#if canImport(UIKit)
-        uiFontCache.removeAll(where: usesInvalidatedFont)
-#endif
-        swiftUIFontCache.removeAll(where: usesInvalidatedFont)
-    }
 }

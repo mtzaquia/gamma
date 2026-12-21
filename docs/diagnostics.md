@@ -24,11 +24,11 @@ For [scoped overrides](overrides.md), `try parent.applying(changes)` checks the 
 
 ## Font registration
 
-`.theme(..., fontURLs:)` checks every supplied local file asynchronously after mounting the content. Unreadable files, missing PostScript names, and Core Text registration errors are collected into one warning and one debug assertion instead of producing a stream of per-file messages. Core Text's already-registered response is treated as success.
+`.theme(..., fontURLs:)` checks supplied files asynchronously after mounting the content. Gamma consolidates unreadable files, missing PostScript names and Core Text registration errors into one warning and one debug assertion. If another registration finishes concurrently, Gamma accepts the result only when all required faces are available.
 
 At `.trace`, successful registration logs include both the filename and the discovered PostScript name. This makes it possible to compare the file with the theme's `fontName` without introducing a separate font manifest.
 
-Registration diagnostics describe supplied files. A JSON `fontName` may legitimately refer to a system font or a face registered elsewhere, so Gamma does not require every theme font to appear in `fontURLs`. Keep the JSON value equal to the actual PostScript name; UIKit or AppKit may substitute another face when an unavailable name reaches its font descriptor.
+Use `"fontName": "system"` for the platform default at the token's size. A named face already installed or registered by the app needs no entry in `fontURLs`. Use the face's PostScript name, which can differ from the filename.
 
 While registration is pending, runtime theme validation checks the schema and resolver-selected modes but defers font availability. After registration, it checks every selected primary and cascade face with UIKit on iOS or AppKit on macOS. An unavailable PostScript name is included in the theme's consolidated warning and triggers the same debug assertion as other selected-mode drift.
 
@@ -48,7 +48,8 @@ After reporting a failure, release builds keep rendering with deliberately consp
 | --- | --- |
 | Missing or invalid color side | Black in light appearance, white in dark appearance. |
 | Missing font token or primary mode | Preferred system body font. |
-| Unavailable selected PostScript font name | The platform font system substitutes an available face after Gamma reports it. |
+| Unavailable named primary face | System face at the token's scaled size, retaining the token's line height, spacing and text case. |
+| Unavailable cascade face | The remaining available cascades in their original order. |
 | Missing unit token or mode | `0`. |
 
 Fallbacks are a last line of defense, not schema defaults. Fix the diagnostic rather than designing around them.

@@ -292,12 +292,13 @@ public struct RawFont: Decodable, Hashable, Sendable {
 
     public struct Mode: Codable, Hashable, Sendable {
         public let fontSize: CGFloat
+        /// The face's PostScript name, or `system` for the platform default at the token's size.
         public let fontName: String
         public let lineHeight: CGFloat
         public let letterSpacing: CGFloat
         public let textCase: TextCase
 
-        /// Creates a new font mode with the given basline metrics, name, and case.
+        /// Creates a font mode with the given baseline metrics, face and text case.
         public init(
             fontSize: CGFloat,
             fontName: String,

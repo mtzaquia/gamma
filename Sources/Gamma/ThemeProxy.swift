@@ -35,7 +35,7 @@ nonisolated public struct ThemeProxy: DynamicProperty {
     @Environment(\.theme) private var theme
     @Environment(\.themeModeResolver) private var modeResolver
     @Environment(\.themeExtensions) private var themeExtensions
-    @Environment(\.themeFontRegistration) private var fontRegistration
+    @Environment(\.themeFontsPending) private var fontsPending
 
     private var snapshot: Snapshot?
 
@@ -49,7 +49,7 @@ nonisolated public struct ThemeProxy: DynamicProperty {
             modeResolver: any ThemeModeResolving,
             context: ThemeModeContext,
             extensions: ThemeExtensionRegistrations,
-            fontRegistration: ThemeFontRegistrationContext
+            fontsPending: Bool
         ) {
             self.theme = theme
             modes = modeResolver.modes(for: context)
@@ -58,7 +58,7 @@ nonisolated public struct ThemeProxy: DynamicProperty {
                 theme,
                 modes: modes,
                 extensions: extensions.values,
-                validatesFontAvailability: !fontRegistration.isPending
+                validatesFontAvailability: !fontsPending
             )
         }
     }
@@ -73,7 +73,7 @@ nonisolated public struct ThemeProxy: DynamicProperty {
                 horizontalSizeClass: horizontalSizeClass
             ),
             extensions: themeExtensions,
-            fontRegistration: fontRegistration
+            fontsPending: fontsPending
         )
     }
 

@@ -43,7 +43,7 @@ struct TokenResolutionTests {
             modeResolver: DefaultThemeModeResolver(),
             context: .init(colorScheme: .light, layoutDirection: .leftToRight, horizontalSizeClass: nil),
             extensions: .empty,
-            fontRegistration: .ready
+            fontsPending: false
         ))
     }
 

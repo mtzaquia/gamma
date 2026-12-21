@@ -1,0 +1,57 @@
+{
+  "id": "event",
+  "defaults": {
+    "font": "typography/body",
+    "primaryTextColor": "content/text"
+  },
+  "colors": {
+    "content/text": {
+      "name": "Text",
+      "group": "content",
+      "description": "",
+      "modes": {
+        "light": {
+          "hex": "#CC2266",
+          "alpha": 1
+        },
+        "dark": {
+          "hex": "#EEEEEE",
+          "alpha": 1
+        }
+      }
+    }
+  },
+  "fonts": {
+    "typography/body": {
+      "name": "Body",
+      "group": "typography",
+      "description": "Body",
+      "modes": {
+        "default": {
+          "fontSize": 16,
+          "fontName": "NotoSans-Regular",
+          "lineHeight": 20,
+          "letterSpacing": 0,
+          "textCase": "ORIGINAL"
+        },
+        "native": {
+          "fontSize": 16,
+          "fontName": "system",
+          "lineHeight": 20,
+          "letterSpacing": 0,
+          "textCase": "ORIGINAL"
+        }
+      }
+    }
+  },
+  "units": {
+    "spacing/default": {
+      "name": "Spacing",
+      "group": "spacing",
+      "description": "",
+      "modes": {
+        "default": 12
+      }
+    }
+  }
+}

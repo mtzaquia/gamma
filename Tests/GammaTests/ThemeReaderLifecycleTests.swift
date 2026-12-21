@@ -148,7 +148,7 @@ struct ThemeReaderLifecycleTests {
             CTFontCopyAttribute(coreTextFont, kCTFontURLAttribute) as? URL
         )
         let model = try LifecycleModel(themeJSON: Self.themeJSON(compactUnit: 12))
-        var observations: [(identity: UUID, revision: Int)] = []
+        var observations: [(identity: UUID, pending: Bool)] = []
         let rootView = FontRegistrationThemeHost(
             model: model,
             resolver: CountingModeResolver(counter: ResolutionCounter()),
@@ -161,13 +161,13 @@ struct ThemeReaderLifecycleTests {
         window.layoutIfNeeded()
         let initialIdentity = try #require(observations.first?.identity)
 
-        for _ in 0..<100 where observations.last?.revision == 0 {
+        for _ in 0..<100 where observations.last?.pending == true {
             try await Task.sleep(for: .milliseconds(10))
             window.layoutIfNeeded()
         }
 
-        #expect(observations.first?.revision == 0)
-        #expect(observations.last?.revision == 1)
+        #expect(observations.first?.pending == true)
+        #expect(observations.last?.pending == false)
         #expect(observations.last?.identity == initialIdentity)
         window.isHidden = true
     }
@@ -280,7 +280,7 @@ private struct FontRegistrationThemeHost: View {
     @ObservedObject var model: LifecycleModel
     let resolver: CountingModeResolver
     let fontURL: URL
-    let onRender: ((identity: UUID, revision: Int)) -> Void
+    let onRender: ((identity: UUID, pending: Bool)) -> Void
 
     var body: some View {
         FontRegistrationProbe(onRender: onRender)
@@ -293,13 +293,13 @@ private struct FontRegistrationThemeHost: View {
 }
 
 private struct FontRegistrationProbe: View {
-    @Environment(\.themeFontRegistration) private var fontRegistration
+    @Environment(\.themeFontsPending) private var fontRegistration
     @State private var identity = UUID()
 
-    let onRender: ((identity: UUID, revision: Int)) -> Void
+    let onRender: ((identity: UUID, pending: Bool)) -> Void
 
     var body: some View {
-        onRender((identity, fontRegistration.revision))
+        onRender((identity, fontRegistration))
         return Color.clear
     }
 }

@@ -97,7 +97,9 @@ Dynamic Type remains outside the resolver because the font modifier rebuilds its
 
 ## Token caching
 
-Each read selects values from the current theme and its scoped overrides. Units are direct dictionary lookups. A font token combines the selected metrics and cascade names with a text style parsed from its description. Gamma caches parsed styles and concrete platform fonts separately. The concrete font key includes the face, cascades, size, Dynamic Type size, text style, and registration revision.
+Each read selects values from the current theme and its scoped overrides. Units are direct dictionary lookups. Gamma caches parsed text styles separately from resolved fonts. A single bounded font cache uses the face, ordered cascades, size, Dynamic Type size and text style as its key.
+
+Gamma skips cache insertion when the named primary face or a cascade is unavailable. The next lookup can pick up a newly registered face even if the view that started registration has disappeared.
 
 On iOS and macOS, dynamic colors are cached by the selected light and dark values, including alpha. On watchOS, Gamma renders the value selected by the current appearance. A rejected alias cannot replace a valid color in the cache.
 

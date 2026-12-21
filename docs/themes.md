@@ -15,7 +15,7 @@ Every color, font, and unit entry contains `name`, `group`, `description`, and `
 
 Each successfully decoded payload receives a separate runtime identity. Replacing server data therefore updates SwiftUI and resolution caches even when the logical `id` remains unchanged.
 
-Bundled and server-provided themes use the same `RawTheme` format. `.theme(.app)` loads a generated bundled resource once per resource-and-bundle pair and reuses that decoded identity across SwiftUI body evaluations. The app may decode downloaded JSON away from the main actor, then install the resulting value with `.theme(...)`. If the payload references custom faces, download them separately and supply their local file URLs through `fontURLs:`; the theme's `fontName` values remain the authoritative PostScript names.
+Bundled and server-provided themes use the same `RawTheme` format. `.theme(.app)` loads a generated bundled resource once per resource-and-bundle pair and reuses that decoded identity across SwiftUI body evaluations. The app may decode downloaded JSON away from the main actor, then install the resulting value with `.theme(...)`. If the payload references custom faces, download them separately and supply their local file URLs through `fontURLs:`.
 
 The build plugin compares the aliases of all bundled variants. For a downloaded theme, call `try candidate.validate(against: reference)` with a bundled reference before installation. This catches missing and extra aliases even when the defaults still resolve. See [Server-provided themes and fonts](tokens.md#server-provided-themes-and-fonts) for custom selections and font registration.
 
@@ -74,11 +74,21 @@ A font mode describes one face and its design metrics.
 
 | Field | Rule |
 | --- | --- |
-| `fontName` | A non-empty PostScript name. The face must be built in, registered by the app, or supplied through `.theme(..., fontURLs:)`. |
+| `fontName` | The reserved string `"system"` or a non-empty PostScript name such as `"NotoSans-Regular"`. |
 | `fontSize` | A finite value greater than zero. |
 | `lineHeight` | A finite value greater than zero. |
 | `letterSpacing` | A finite percentage; `0` disables kerning adjustment. |
 | `textCase` | `ORIGINAL`, `UPPER`, or `LOWER`. |
+
+### Share a theme across iOS and Android
+
+Use `"fontName": "system"` for the platform default. The token still controls size, line height, letter spacing and text case. This choice requires no font file.
+
+For a specific face, use its PostScript name as a stable identifier on both platforms. On Apple platforms, Gamma looks up the face by that name. An Android consumer can map the same string to a typeface from its resources or download cache. Each app owns file locations and downloads. Keep platform-specific resource paths and private system names out of the JSON.
+
+The [event fixture](../Tests/GammaTests/Resources/Event.theme.json) shows both choices in one token. A theme only needs the modes its resolver selects.
+
+### Dynamic Type
 
 The description may include an iOS text-style marker so Dynamic Type uses the matching `UIFontMetrics` on iOS. Supported markers are `ios:largeTitle`, `ios:title`, `ios:title1`, `ios:title2`, `ios:title3`, `ios:headline`, `ios:subheadline`, `ios:body`, `ios:callout`, `ios:footnote`, `ios:caption`, `ios:caption1`, and `ios:caption2`. An unmarked font uses `.body` metrics. On macOS, Gamma scales the same base metrics for the requested SwiftUI `DynamicTypeSize` and constructs the face and cascade with AppKit.
 

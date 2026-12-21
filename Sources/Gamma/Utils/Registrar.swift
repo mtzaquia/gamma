@@ -22,11 +22,6 @@
 
 import CoreText
 import Foundation
-#if canImport(UIKit)
-import UIKit
-#elseif canImport(AppKit)
-import AppKit
-#endif
 
 nonisolated struct FontRegistrationIssue: Hashable, Sendable {
     let fileName: String
@@ -37,163 +32,89 @@ nonisolated struct FontRegistrationIssue: Hashable, Sendable {
     }
 }
 
-nonisolated struct RegisteredFont: Hashable, Sendable {
-    let fileName: String
-    let postScriptName: String
+nonisolated protocol FontRegistrationBackend: Sendable {
+    func names(in url: URL) throws -> Set<String>
+    func isAvailable(_ name: String) -> Bool
+    func install(_ url: URL) throws
 }
 
-nonisolated struct FontRegistrationReport: Equatable, Sendable {
-    var availablePostScriptNames: Set<String> = []
-    var newlyRegistered: [RegisteredFont] = []
-    var issues: [FontRegistrationIssue] = []
-}
-
-nonisolated enum FontRegistrationAttempt: Equatable, Sendable {
-    case registered
-    case alreadyRegistered
-    case failed(String)
-}
-
-nonisolated protocol FontRegistrationBackend {
-    func loadFont(at url: URL) -> CGFont?
-    func isFontAvailable(named postScriptName: String) -> Bool
-    func register(_ font: CGFont) -> FontRegistrationAttempt
-}
-
-nonisolated final class FontRegistrar {
+/// Serializes registration across installations. Only successful, immutable URLs
+/// are remembered. Core Text remains the authority on which faces are available.
+actor Registrar {
+    private static let shared = Registrar()
+    private let completed = BoundedCache<URL, Bool>(countLimit: 128)
     private let backend: any FontRegistrationBackend
-    private var postScriptNameByURL: [URL: String] = [:]
-    private var availablePostScriptNames: Set<String> = []
 
-    init(backend: any FontRegistrationBackend) {
+    init(backend: any FontRegistrationBackend = CoreTextBackend()) {
         self.backend = backend
     }
 
-    func registerFonts(at urls: [URL]) -> FontRegistrationReport {
-        var report = FontRegistrationReport()
+    static func registerFonts(at urls: [URL]) async {
+        let issues = await shared.register(urls)
+        ThemeDiagnostics.fontRegistrationFailed(issues)
+    }
 
-        for suppliedURL in urls {
-            let url = suppliedURL.standardizedFileURL
-
-            if let postScriptName = postScriptNameByURL[url],
-               availablePostScriptNames.contains(postScriptName) {
-                report.availablePostScriptNames.insert(postScriptName)
-                continue
-            }
-
-            guard let font = backend.loadFont(at: url) else {
-                report.issues.append(.init(
-                    fileName: url.lastPathComponent,
-                    reason: "could not read a font from this file"
-                ))
-                continue
-            }
-
-            guard let rawPostScriptName = font.postScriptName else {
-                report.issues.append(.init(
-                    fileName: url.lastPathComponent,
-                    reason: "font does not expose a PostScript name"
-                ))
-                continue
-            }
-
-            let postScriptName = rawPostScriptName as String
-            postScriptNameByURL[url] = postScriptName
-            report.availablePostScriptNames.insert(postScriptName)
-
-            if availablePostScriptNames.contains(postScriptName)
-                || backend.isFontAvailable(named: postScriptName) {
-                availablePostScriptNames.insert(postScriptName)
-                continue
-            }
-
-            switch backend.register(font) {
-            case .registered:
-                availablePostScriptNames.insert(postScriptName)
-                report.newlyRegistered.append(.init(
-                    fileName: url.lastPathComponent,
-                    postScriptName: postScriptName
-                ))
-            case .alreadyRegistered:
-                availablePostScriptNames.insert(postScriptName)
-            case let .failed(reason):
-                report.availablePostScriptNames.remove(postScriptName)
-                report.issues.append(.init(fileName: url.lastPathComponent, reason: reason))
+    func register(_ urls: [URL]) -> [FontRegistrationIssue] {
+        var issues = [FontRegistrationIssue]()
+        for input in urls {
+            let url = input.standardizedFileURL
+            if completed[url] != nil { continue }
+            do {
+                let names = try backend.names(in: url)
+                let missing = names.filter { !backend.isAvailable($0) }
+                if !missing.isEmpty {
+                    try install(url, missing: missing)
+                }
+                completed[url] = true
+            } catch {
+                issues.append(.init(fileName: url.lastPathComponent, reason: String(describing: error)))
             }
         }
+        return issues
+    }
 
-        return report
+    private func install(_ url: URL, missing: Set<String>) throws {
+        do {
+            try backend.install(url)
+        } catch {
+            // Another framework may have registered the same faces in the meantime.
+            guard missing.allSatisfy(backend.isAvailable) else { throw error }
+            return
+        }
+        for name in missing {
+            gammaLog.gammaDebug(.fontRegistered(fileName: url.lastPathComponent, postScriptName: name))
+        }
     }
 }
 
-enum Registrar {
-    private static let worker = FontRegistrationWorker()
+nonisolated private struct CoreTextBackend: FontRegistrationBackend {
+    func names(in url: URL) throws -> Set<String> {
+        guard url.isFileURL,
+              let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
+              !descriptors.isEmpty else { throw Failure.unreadable }
+        return try Set(descriptors.map { descriptor -> String in
+            guard let name = CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute) as? String,
+                  !name.isEmpty else { throw Failure.missingName }
+            return name
+        })
+    }
 
-    @discardableResult
-    static func registerFonts(at urls: [URL]) async -> Set<String> {
-        let report = await worker.registerFonts(at: urls)
+    func isAvailable(_ name: String) -> Bool {
+        ThemeFont.face(named: name, size: 12) != nil
+    }
 
-        for font in report.newlyRegistered {
-            gammaLog.gammaDebug(.fontRegistered(
-                fileName: font.fileName,
-                postScriptName: font.postScriptName
-            ))
+    func install(_ url: URL) throws {
+        var error: Unmanaged<CFError>?
+        guard CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error) else {
+            if let error { throw error.takeRetainedValue() }
+            throw Failure.rejected
         }
-
-        ThemeDiagnostics.fontRegistrationFailed(report.issues)
-        return report.availablePostScriptNames
-    }
-}
-
-private actor FontRegistrationWorker {
-    private let registrar = FontRegistrar(backend: CoreTextFontRegistrationBackend())
-
-    func registerFonts(at urls: [URL]) -> FontRegistrationReport {
-        registrar.registerFonts(at: urls)
-    }
-}
-
-nonisolated private struct CoreTextFontRegistrationBackend: FontRegistrationBackend {
-    private let availabilityBackend = PlatformFontAvailabilityBackend()
-
-    func loadFont(at url: URL) -> CGFont? {
-        guard let dataProvider = CGDataProvider(url: url as CFURL) else { return nil }
-        return CGFont(dataProvider)
     }
 
-    func isFontAvailable(named postScriptName: String) -> Bool {
-        availabilityBackend.isFontAvailable(named: postScriptName, size: 12)
-    }
-
-    func register(_ font: CGFont) -> FontRegistrationAttempt {
-        var unmanagedError: Unmanaged<CFError>?
-        guard !CTFontManagerRegisterGraphicsFont(font, &unmanagedError) else {
-            return .registered
-        }
-
-        guard let error = unmanagedError?.takeRetainedValue() else {
-            return .failed("Core Text rejected the font without an error")
-        }
-
-        if CFErrorGetCode(error) == CTFontManagerError.alreadyRegistered.rawValue {
-            return .alreadyRegistered
-        }
-
-        return .failed(CFErrorCopyDescription(error) as String)
-    }
-}
-
-nonisolated protocol FontAvailabilityBackend {
-    func isFontAvailable(named postScriptName: String, size: CGFloat) -> Bool
-}
-
-nonisolated struct PlatformFontAvailabilityBackend: FontAvailabilityBackend {
-    // The platform font lookups can run on a background rendering thread.
-    func isFontAvailable(named postScriptName: String, size: CGFloat) -> Bool {
-#if canImport(UIKit)
-        UIFont(name: postScriptName, size: size) != nil
-#elseif canImport(AppKit)
-        NSFont(name: postScriptName, size: size) != nil
-#endif
+    private enum Failure: String, Error, CustomStringConvertible {
+        case unreadable = "could not read a font from this file"
+        case missingName = "font does not expose a PostScript name"
+        case rejected = "Core Text rejected the font without an error"
+        var description: String { rawValue }
     }
 }
