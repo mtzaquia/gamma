@@ -9,11 +9,22 @@ Prepare a batch outside the view body. Each alias determines the type of its mod
 ```swift
 var campaign = ThemeOverrides()
 try campaign.set(.brandAccent, modes: [
-  "day": .init(hex: "#D63F77", alpha: 1),
-  "night": .init(hex: "#FF82AD", alpha: 1),
+  "day": .init(hex: "#D63F77"),
+  "night": .init(hex: "#FF82AD"),
 ])
 try campaign.set(.radiusCard, modes: ["compact": 8, "regular": 12])
 ```
+
+When you need to name a value, use `Theme.Colors.Value`, `Theme.Fonts.Value` or `Theme.Units.Value` (`CGFloat`). Qualify the alias if multiple families accept the same input, for example `Theme.Colors.BrandAlias.brandAccent`.
+
+```swift
+let display = Theme.Fonts.Value(
+  fontSize: 34, fontName: "system", lineHeight: 42, textCase: .upper
+)
+try campaign.set(.typographyDisplay, modes: ["latin": display, "arabic": display])
+```
+
+Swift defaults to full opacity, zero letter spacing and `.original` casing. Use `.upper` or `.lower` to change the case. JSON still requires `alpha`, `letterSpacing` and `textCase` on their respective values.
 
 Pass the batch to the view that contains the affected readers.
 
@@ -77,7 +88,7 @@ try campaign.set(Theme.Gradients.BrandAlias.brandHero, modes: [
 
 ## Handle a rejected batch
 
-A missing token, invalid metric, incomplete mode dictionary or unselected family rejects the whole batch. The view modifier logs a warning and shows the inherited theme. To keep the last valid batch on a failed refresh, check the candidate before updating your state.
+A missing token, invalid color or metric, incomplete mode dictionary or unselected family rejects the whole batch. Gamma checks Swift color values when applying the batch, including in Debug builds. The view modifier logs a warning and shows the inherited theme. To keep the last valid batch on a failed refresh, check the candidate before updating your state.
 
 ```swift
 let candidate = try JSONDecoder().decode(ThemeOverrides.self, from: data)

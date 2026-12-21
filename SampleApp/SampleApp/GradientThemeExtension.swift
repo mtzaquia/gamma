@@ -38,8 +38,8 @@ extension SampleTheme {
             try overrides.set(
                 Theme.Colors.BrandAlias.brandAccent,
                 modes: [
-                    "day": .init(hex: "#D63F77", alpha: 1),
-                    "night": .init(hex: "#FF82AD", alpha: 1),
+                    "day": .init(hex: "#D63F77"),
+                    "night": .init(hex: "#FF82AD"),
                 ]
             )
             try overrides.set(

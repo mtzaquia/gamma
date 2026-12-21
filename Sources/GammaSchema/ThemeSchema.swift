@@ -272,54 +272,11 @@ package struct RawDefaults: Decodable, Hashable, Sendable {
     }
 }
 
-public struct RawColor: Decodable, Hashable, Sendable {
-    /// The display name supplied by the theme producer.
-    public let name: String
-    /// The group used to organize related tokens.
-    public let group: String
+package struct RawToken<Mode: Decodable & Hashable & Sendable>: Decodable, Hashable, Sendable {
+    package let name: String
+    package let group: String
     package let description: String
-    /// The color values keyed by mode name.
-    public package(set) var modes: [String: Mode]
-
-    public struct Mode: Codable, Hashable, Sendable {
-        public let hex: String
-        public let alpha: Double
-
-        /// Creates a color mode with a six-digit `#RRGGBB` value and opacity.
-        public init(hex: String, alpha: Double) {
-            self.hex = hex
-            self.alpha = alpha
-
-            assert(
-                hex.range(of: "^#[0-9A-Fa-f]{6}$", options: .regularExpression) != nil,
-                "RawColor.Mode expected a six-digit #RRGGBB value"
-            )
-            assert(alpha.isFinite && (0...1).contains(alpha), "RawColor.Mode alpha must be between 0 and 1")
-        }
-
-        /// Creates a color mode from an eight-digit `#RRGGBBAA` value.
-        /// Returns `nil` instead of substituting a color when the input is malformed.
-        public init?(hexa: String) {
-            guard let sanitized = themeHexDigits(hexa, count: 8),
-                  let rgba = UInt64(sanitized, radix: 16)
-            else {
-                return nil
-            }
-
-            hex = "#" + sanitized.prefix(6)
-            alpha = Double(rgba & 0xFF) / 255.0
-        }
-    }
-}
-
-public struct RawFont: Decodable, Hashable, Sendable {
-    /// The display name supplied by the theme producer.
-    public let name: String
-    /// The group used to organize related tokens.
-    public let group: String
-    package let description: String
-    /// The font values keyed by mode name.
-    public package(set) var modes: [String: Mode]
+    package var modes: [String: Mode]
 
     package init(name: String, group: String, description: String, modes: [String: Mode]) {
         self.name = name
@@ -327,71 +284,79 @@ public struct RawFont: Decodable, Hashable, Sendable {
         self.description = description
         self.modes = modes
     }
+}
 
-    public struct Mode: Codable, Hashable, Sendable {
-        public let fontSize: CGFloat
-        /// The face's PostScript name, or `system` for the platform default at the token's size.
-        public let fontName: String
-        public let lineHeight: CGFloat
-        public let letterSpacing: CGFloat
-        public let textCase: TextCase
+package typealias RawColor = RawToken<ThemeColorValue>
+package typealias RawFont = RawToken<ThemeFontValue>
+package typealias RawUnit = RawToken<CGFloat>
 
-        /// Creates a font mode with the given baseline metrics, face and text case.
-        public init(
-            fontSize: CGFloat,
-            fontName: String,
-            lineHeight: CGFloat,
-            letterSpacing: CGFloat,
-            textCase: TextCase
-        ) {
-            self.fontSize = fontSize
-            self.fontName = fontName
-            self.lineHeight = lineHeight
-            self.letterSpacing = letterSpacing
-            self.textCase = textCase
+/// A color for one theme mode. Gamma checks its format and opacity when validating the theme or applying overrides.
+public struct ThemeColorValue: Codable, Hashable, Sendable {
+    public let hex: String
+    public let alpha: Double
+
+    /// Creates a color mode with a six-digit `#RRGGBB` value and opacity.
+    public init(hex: String, alpha: Double = 1) {
+        self.hex = hex
+        self.alpha = alpha
+    }
+
+    /// Creates a color mode from an eight-digit `#RRGGBBAA` value.
+    /// Returns `nil` instead of substituting a color when the input is malformed.
+    public init?(hexa: String) {
+        guard let sanitized = themeHexDigits(hexa, count: 8),
+              let rgba = UInt64(sanitized, radix: 16)
+        else {
+            return nil
         }
 
-        public struct TextCase: Codable, Hashable, RawRepresentable, Sendable {
-            public var rawValue: String
-
-            package static let original = Self(rawValue: "ORIGINAL")
-            package static let upper = Self(rawValue: "UPPER")
-            package static let lower = Self(rawValue: "LOWER")
-            package static let validRawValues = Set([original.rawValue, upper.rawValue, lower.rawValue])
-
-            public init(rawValue: String) {
-                self.rawValue = rawValue
-            }
-
-            public init(from decoder: any Decoder) throws {
-                let container = try decoder.singleValueContainer()
-                let rawValue = try container.decode(String.self)
-                switch rawValue {
-                case "UPPER": self = .upper
-                case "LOWER": self = .lower
-                case "ORIGINAL": self = .original
-                default:
-                    throw DecodingError.dataCorruptedError(
-                        in: container,
-                        debugDescription: "Unknown font text case \(rawValue.debugDescription); expected ORIGINAL, UPPER, or LOWER"
-                    )
-                }
-            }
-        }
+        hex = "#" + sanitized.prefix(6)
+        alpha = Double(rgba & 0xFF) / 255.0
     }
 }
 
-public struct RawUnit: Decodable, Hashable, Sendable {
-    public typealias Mode = CGFloat
+/// The face and metrics for one font mode.
+public struct ThemeFontValue: Codable, Hashable, Sendable {
+    public let fontSize: CGFloat
+    /// The face's PostScript name, or `system` for the platform default at the token's size.
+    public let fontName: String
+    public let lineHeight: CGFloat
+    public let letterSpacing: CGFloat
+    public let textCase: TextCase
 
-    /// The display name supplied by the theme producer.
-    public let name: String
-    /// The group used to organize related tokens.
-    public let group: String
-    package let description: String
-    /// The numeric values keyed by mode name.
-    public package(set) var modes: [String: Mode]
+    /// Creates a font mode with the given baseline metrics, face and text case.
+    public init(
+        fontSize: CGFloat,
+        fontName: String,
+        lineHeight: CGFloat,
+        letterSpacing: CGFloat = 0,
+        textCase: TextCase = .original
+    ) {
+        self.fontSize = fontSize
+        self.fontName = fontName
+        self.lineHeight = lineHeight
+        self.letterSpacing = letterSpacing
+        self.textCase = textCase
+    }
 
+    /// The casing applied to text rendered with this font.
+    public enum TextCase: String, Codable, Hashable, Sendable {
+        case original = "ORIGINAL"
+        case upper = "UPPER"
+        case lower = "LOWER"
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            let rawValue = try container.decode(String.self)
+            guard let value = Self(rawValue: rawValue) else {
+                throw DecodingError.dataCorruptedError(
+                    in: container,
+                    debugDescription: "Unknown font text case \(rawValue.debugDescription); expected ORIGINAL, UPPER, or LOWER"
+                )
+            }
+            self = value
+        }
+    }
 }
 
 package extension RawTheme {
@@ -448,7 +413,7 @@ package extension RawTheme {
     }
 
     static func validateModes(
-        _ modes: [String: RawColor.Mode], token: String, issues: inout [ThemeValidationIssue]
+        _ modes: [String: ThemeColorValue], token: String, issues: inout [ThemeValidationIssue]
     ) {
         for (mode, value) in modes {
             let path = "colors.\(token).modes.\(mode)"
@@ -465,7 +430,7 @@ package extension RawTheme {
     }
 
     static func validateModes(
-        _ modes: [String: RawFont.Mode], token: String, issues: inout [ThemeValidationIssue]
+        _ modes: [String: ThemeFontValue], token: String, issues: inout [ThemeValidationIssue]
     ) {
         for (mode, value) in modes {
             let path = "fonts.\(token).modes.\(mode)"
@@ -484,14 +449,11 @@ package extension RawTheme {
             if !value.letterSpacing.isFinite {
                 issues.append(.init(path: "\(path).letterSpacing", message: "expected a finite value"))
             }
-            if !RawFont.Mode.TextCase.validRawValues.contains(value.textCase.rawValue) {
-                issues.append(.init(path: "\(path).textCase", message: "expected ORIGINAL, UPPER, or LOWER"))
-            }
         }
     }
 
     static func validateModes(
-        _ modes: [String: RawUnit.Mode], token: String, issues: inout [ThemeValidationIssue]
+        _ modes: [String: CGFloat], token: String, issues: inout [ThemeValidationIssue]
     ) {
         for (mode, value) in modes {
             let path = "units.\(token).modes.\(mode)"

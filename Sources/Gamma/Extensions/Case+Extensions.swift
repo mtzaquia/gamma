@@ -23,11 +23,11 @@
 import SwiftUI
 
 nonisolated extension Text.Case {
-    init?(_ raw: RawFont.Mode.TextCase) {
+    init?(_ raw: Theme.Fonts.Value.TextCase) {
         switch raw {
         case .upper: self = .uppercase
         case .lower: self = .lowercase
-        default: return nil
+        case .original: return nil
         }
     }
 }

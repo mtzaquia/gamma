@@ -182,8 +182,8 @@ nonisolated private extension ThemeProxy {
 
 /// A dynamic color depends only on the two selected values.
 nonisolated private struct ColorPair: Hashable, Sendable {
-    let light: RawColor.Mode?
-    let dark: RawColor.Mode?
+    let light: Theme.Colors.Value?
+    let dark: Theme.Colors.Value?
 
 #if !os(watchOS)
     private static let cache = BoundedCache<Self, Color>(countLimit: 256)
@@ -211,7 +211,7 @@ nonisolated private struct ColorPair: Hashable, Sendable {
 #endif
     }
 
-    private func platformColor(_ mode: RawColor.Mode) -> PlatformColor? {
+    private func platformColor(_ mode: Theme.Colors.Value) -> PlatformColor? {
         PlatformColor(hex: mode.hex)?.withAlphaComponent(mode.alpha)
     }
 }

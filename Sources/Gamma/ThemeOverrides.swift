@@ -29,9 +29,9 @@ import SwiftUI
 /// Setting an alias twice keeps the last set of modes. Gamma checks the batch
 /// against the inherited theme when applying it. A failure rejects the entire batch.
 nonisolated public struct ThemeOverrides: Decodable, Hashable, Sendable {
-    private(set) var colors: [String: [String: RawColor.Mode]] = [:]
-    private(set) var fonts: [String: [String: RawFont.Mode]] = [:]
-    private(set) var units: [String: [String: RawUnit.Mode]] = [:]
+    private(set) var colors: [String: [String: Theme.Colors.Value]] = [:]
+    private(set) var fonts: [String: [String: Theme.Fonts.Value]] = [:]
+    private(set) var units: [String: [String: Theme.Units.Value]] = [:]
     private(set) var custom: [String: [String: [String: ThemeJSONValue]]] = [:]
 
     /// Starts with no changes.
@@ -55,24 +55,27 @@ nonisolated public struct ThemeOverrides: Decodable, Hashable, Sendable {
     /// Replaces the color modes for an alias.
     ///
     /// - Throws: ``ThemeValidationError`` if the alias belongs to a different group.
-    public mutating func set<S: ThemeAliasScope>(_ alias: Theme.Alias<S>, modes: [String: RawColor.Mode]) throws
-    where S.Family == Theme.Colors {
+    public mutating func set(
+        _ alias: Theme.Alias<some ThemeAliasScope<Theme.Colors>>, modes: [String: Theme.Colors.Value]
+    ) throws {
         colors[try key(alias)] = modes
     }
 
     /// Replaces the font modes for an alias.
     ///
     /// - Throws: ``ThemeValidationError`` if the alias belongs to a different group.
-    public mutating func set<S: ThemeAliasScope>(_ alias: Theme.Alias<S>, modes: [String: RawFont.Mode]) throws
-    where S.Family == Theme.Fonts {
+    public mutating func set(
+        _ alias: Theme.Alias<some ThemeAliasScope<Theme.Fonts>>, modes: [String: Theme.Fonts.Value]
+    ) throws {
         fonts[try key(alias)] = modes
     }
 
     /// Replaces the numeric modes for an alias.
     ///
     /// - Throws: ``ThemeValidationError`` if the alias belongs to a different group.
-    public mutating func set<S: ThemeAliasScope>(_ alias: Theme.Alias<S>, modes: [String: RawUnit.Mode]) throws
-    where S.Family == Theme.Units {
+    public mutating func set(
+        _ alias: Theme.Alias<some ThemeAliasScope<Theme.Units>>, modes: [String: Theme.Units.Value]
+    ) throws {
         units[try key(alias)] = modes
     }
 
@@ -80,11 +83,12 @@ nonisolated public struct ThemeOverrides: Decodable, Hashable, Sendable {
     ///
     /// - Throws: ``ThemeValidationError`` for a group mismatch or a coding error
     ///   when the supplied modes cannot be represented as JSON.
-    public mutating func set<S: ThemeAliasScope>(_ alias: Theme.Alias<S>, modes: [String: S.Family.Value]) throws
-    where S.Family: ThemeExtension, S.Family.Value: Encodable {
+    public mutating func set<F: ThemeExtension>(
+        _ alias: Theme.Alias<some ThemeAliasScope<F>>, modes: [String: F.Value]
+    ) throws where F.Value: Encodable {
         let name = try key(alias)
         let data = try JSONEncoder().encode(modes)
-        custom[S.Family.key, default: [:]][name] = try JSONDecoder().decode([String: ThemeJSONValue].self, from: data)
+        custom[F.key, default: [:]][name] = try JSONDecoder().decode([String: ThemeJSONValue].self, from: data)
     }
 
     private func key<S: ThemeAliasScope>(_ alias: Theme.Alias<S>) throws -> String {
@@ -138,9 +142,9 @@ nonisolated public extension RawTheme {
         guard issues.isEmpty else { throw ThemeValidationError(issues.sortedForDiagnostics().map(\.description)) }
 
         var result = self
-        try replace(&result.colors, changes.colors, \.modes, "colors")
-        try replace(&result.fonts, changes.fonts, \.modes, "fonts")
-        try replace(&result.units, changes.units, \.modes, "units")
+        try replace(&result.colors, changes.colors, "colors")
+        try replace(&result.fonts, changes.fonts, "fonts")
+        try replace(&result.units, changes.units, "units")
 
         let updated = modes.families.map(\.type).filter { changes.custom[$0.key] != nil }
         for (family, entries) in changes.custom {
@@ -168,14 +172,13 @@ nonisolated public extension RawTheme {
         return result
     }
 
-    private func replace<Token, Mode>(
-        _ tokens: inout [String: Token], _ entries: [String: [String: Mode]],
-        _ path: WritableKeyPath<Token, [String: Mode]>, _ family: String
+    private func replace<Mode>(
+        _ tokens: inout [String: RawToken<Mode>], _ entries: [String: [String: Mode]], _ family: String
     ) throws {
         for (name, modes) in entries {
             guard var token = tokens[name] else { throw ThemeValidationError(["Unknown token \(family).\(name)"]) }
-            try requireModes(token[keyPath: path], in: modes, path: "\(family).\(name)")
-            token[keyPath: path] = modes
+            try requireModes(token.modes, in: modes, path: "\(family).\(name)")
+            token.modes = modes
             tokens[name] = token
         }
     }

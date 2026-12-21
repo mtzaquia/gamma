@@ -100,6 +100,16 @@ nonisolated func readTokens(_ theme: ThemeProxy) {
 
 nonisolated func changes() throws -> ThemeOverrides {
     var overrides = ThemeOverrides()
+    let accent = Theme.Colors.Value(hex: "#113355")
+    let body = Theme.Fonts.Value(fontSize: 16, fontName: "system", lineHeight: 20)
+    let gap: Theme.Units.Value = 12
+    try overrides.set(.contentText, modes: ["light": accent, "dark": .init(hex: "#EEEEEE")])
+    try overrides.set(.typographyBody, modes: ["default": body])
+    try overrides.set(.brandHero, modes: ["light": .init(hex: "#000000"), "dark": accent])
+    try overrides.set(.brandHero, modes: [
+        "default": .init(fontSize: 18, fontName: "system", lineHeight: 24, textCase: .upper)
+    ])
+    try overrides.set(.brandHero, modes: ["default": gap])
     try overrides.set(Theme.Gradients.BrandAlias.brandHero, modes: ["day": makeGradient()])
     try overrides.set(Theme.Alias<Theme.Motion>.duration, modes: ["normal": 0.3])
     return overrides
@@ -148,6 +158,19 @@ print("Loaded all variants", spacing.rawValue)
         assert call in diagnostic, diagnostic
     wrong_family.unlink()
     print("PASS: direct and stored aliases retain family restrictions across shared names", flush=True)
+    for call in [
+        'set(Theme.Colors.BrandAlias.brandHero, modes: ["day": 12])',
+        'set(.spacingDefault, modes: ["default": Theme.Colors.Value(hex: "#123456")])',
+        'set(Theme.Fonts.BrandAlias.brandHero, modes: ["day": makeGradient()])',
+    ]:
+        wrong_family.write_text(
+            "import Gamma\nfunc invalid(_ batch: inout ThemeOverrides) throws {\n"
+            f"    try batch.{call}\n}}\n"
+        )
+        diagnostic = swift(package, "build", fails=True)
+        assert call in diagnostic, diagnostic
+    wrong_family.unlink()
+    print("PASS: overrides infer mode values and reject mismatched families", flush=True)
     invalid_reader = target / "InvalidReader.swift"
     for statement in ["_ = ThemeProxy()", "_ = ThemeReader(wrappedValue: proxy)", "reader.wrappedValue = proxy"]:
         invalid_reader.write_text(

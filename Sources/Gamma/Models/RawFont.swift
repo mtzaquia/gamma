@@ -23,15 +23,15 @@
 import GammaSchema
 import SwiftUI
 
-public typealias RawFont = GammaSchema.RawFont
+typealias RawFont = GammaSchema.RawFont
+
+nonisolated private let styles = BoundedCache<String, ThemeFontTextStyle>(countLimit: 128)
 
 nonisolated extension RawFont {
-    private static let styles = BoundedCache<String, ThemeFontTextStyle>(countLimit: 128)
-
     var textStyle: ThemeFontTextStyle {
-        if let style = Self.styles[description] { return style }
+        if let style = styles[description] { return style }
         let style = parseStyle()
-        Self.styles[description] = style
+        styles[description] = style
         return style
     }
 

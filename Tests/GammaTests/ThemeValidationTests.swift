@@ -164,9 +164,28 @@ struct ThemeValidationTests {
             with: "\"textCase\": \"TITLE\""
         )
 
-        #expect(throws: DecodingError.self) {
-            try decode(json)
+        do {
+            _ = try decode(json)
+            Issue.record("Accepted an unknown font text case")
+        } catch DecodingError.dataCorrupted(let context) {
+            #expect(context.codingPath.map(\.stringValue) == ["fonts", "typography/body", "modes", "default", "textCase"])
+            #expect(context.debugDescription.contains("TITLE"))
+            #expect(context.debugDescription.contains("ORIGINAL, UPPER, or LOWER"))
+        } catch {
+            Issue.record("Unexpected decoding error: \(error)")
         }
+    }
+
+    @Test("Font casing preserves all supported JSON spellings")
+    func fontTextCase() throws {
+        typealias TextCase = Theme.Fonts.Value.TextCase
+        let cases: [TextCase: String] = [.original: "ORIGINAL", .upper: "UPPER", .lower: "LOWER"]
+        for (value, spelling) in cases {
+            let data = Data("\"\(spelling)\"".utf8)
+            #expect(try JSONEncoder().encode(value) == data)
+            #expect(try JSONDecoder().decode(TextCase.self, from: data) == value)
+        }
+        #expect(TextCase(rawValue: "TITLE") == nil)
     }
 
     @Test("Resolver-selected modes are validated before token resolution")
@@ -223,20 +242,20 @@ struct ThemeValidationTests {
 
     @Test("Malformed eight-digit colors are rejected instead of becoming black")
     func malformedHexaIsRejected() {
-        #expect(RawColor.Mode(hexa: "not-a-color") == nil)
-        #expect(RawColor.Mode(hexa: "#112233CC")?.hex == "#112233")
+        #expect(Theme.Colors.Value(hexa: "not-a-color") == nil)
+        #expect(Theme.Colors.Value(hexa: "#112233CC")?.hex == "#112233")
     }
 
     @Test("Partial hexadecimal input and embedded hashes are rejected", arguments: [
         "#112233ZZ", "#1ZZZZZZZ", "##112233CC", "11#2233CC", "#112233C", "#112233CCC"
     ])
     func partialHexaIsRejected(value: String) {
-        #expect(RawColor.Mode(hexa: value) == nil)
+        #expect(Theme.Colors.Value(hexa: value) == nil)
     }
 
     @Test("Eight-digit color normalization preserves RGB and alpha", arguments: ["#aAbBcC80", "aAbBcC80", " \n#aAbBcC80\t"])
     func validHexa(value: String) throws {
-        let mode = try #require(RawColor.Mode(hexa: value))
+        let mode = try #require(Theme.Colors.Value(hexa: value))
         #expect(mode.hex == "#aAbBcC")
         #expect(mode.alpha == 128.0 / 255.0)
     }

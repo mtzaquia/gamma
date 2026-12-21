@@ -21,6 +21,7 @@
 //
 
 import Foundation
+import CoreGraphics
 import GammaSchema
 
 nonisolated protocol ThemeToken {
@@ -30,7 +31,7 @@ nonisolated protocol ThemeToken {
 }
 
 /// Identifies the family and optional group constraint carried by a token alias.
-nonisolated public protocol ThemeAliasScope: Sendable {
+nonisolated public protocol ThemeAliasScope<Family>: Sendable {
     /// The family that resolves aliases in this scope.
     associatedtype Family: ThemeTokenFamily
 
@@ -61,25 +62,32 @@ public extension ThemeTokenFamily {
     nonisolated static var groupName: String? { nil }
 }
 
-nonisolated extension RawColor: ThemeToken {}
-nonisolated extension RawFont: ThemeToken {}
-nonisolated extension RawUnit: ThemeToken {}
+nonisolated extension RawToken: ThemeToken {}
 
 public extension Theme {
     /// The built-in color token family.
     nonisolated enum Colors: ThemeTokenFamily {
+        /// The value of one color mode in a theme or override.
+        public typealias Value = ThemeColorValue
+
         /// The top-level JSON key for color tokens.
         nonisolated public static let key = "colors"
     }
 
     /// The built-in font token family.
     nonisolated enum Fonts: ThemeTokenFamily {
+        /// The value of one font mode in a theme or override.
+        public typealias Value = ThemeFontValue
+
         /// The top-level JSON key for font tokens.
         nonisolated public static let key = "fonts"
     }
 
     /// The built-in numeric unit token family.
     nonisolated enum Units: ThemeTokenFamily {
+        /// The value of one unit mode in a theme or override.
+        public typealias Value = CGFloat
+
         /// The top-level JSON key for numeric unit tokens.
         nonisolated public static let key = "units"
     }

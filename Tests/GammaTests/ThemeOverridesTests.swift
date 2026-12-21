@@ -60,6 +60,50 @@ struct ThemeOverridesTests {
         #expect(try changes == JSONDecoder().decode(ThemeOverrides.self, from: data))
     }
 
+    @Test("Swift defaults produce the same overrides as explicit JSON values")
+    func valueDefaults() throws {
+        var changes = ThemeOverrides()
+        try changes.set(Theme.Alias<Theme.Colors>(rawValue: "content/text"), modes: [
+            "light": .init(hex: "#123456"), "dark": .init(hex: "#ABCDEF", alpha: 0.5),
+        ])
+        try changes.set(Theme.Alias<Theme.Fonts>(rawValue: "typography/body"), modes: [
+            "default": .init(fontSize: 16, fontName: "system", lineHeight: 20),
+        ])
+        let json = ##"""
+        {
+          "colors": {"content/text": {"light": {"hex":"#123456","alpha":1}, "dark": {"hex":"#ABCDEF","alpha":0.5}}},
+          "fonts": {"typography/body": {"default": {
+            "fontSize":16,"fontName":"system","lineHeight":20,"letterSpacing":0,"textCase":"ORIGINAL"
+          }}}
+        }
+        """##
+        #expect(try changes == JSONDecoder().decode(ThemeOverrides.self, from: Data(json.utf8)))
+        for field in [#","alpha":1"#, #","letterSpacing":0"#, #","textCase":"ORIGINAL""#] {
+            let incomplete = json.replacingOccurrences(of: field, with: "")
+            #expect(throws: DecodingError.self) {
+                try JSONDecoder().decode(ThemeOverrides.self, from: Data(incomplete.utf8))
+            }
+        }
+    }
+
+    @Test("Malformed Swift colors reject the batch with field paths in every build")
+    func invalidTypedColors() throws {
+        let theme = try base()
+        var changes = try spacing(99)
+        try changes.set(Theme.Alias<Theme.Colors>(rawValue: "content/text"), modes: [
+            "light": .init(hex: "invalid", alpha: 2), "dark": .init(hex: "#123456", alpha: .nan),
+        ])
+        do {
+            _ = try theme.applying(changes)
+            Issue.record("Accepted an invalid color")
+        } catch let error as ThemeValidationError {
+            #expect(error.description.contains("colors.content/text.modes.light.hex"))
+            #expect(error.description.contains("colors.content/text.modes.light.alpha"))
+            #expect(error.description.contains("colors.content/text.modes.dark.alpha"))
+        }
+        #expect(theme.units["spacing/default"]?.modes["default"] == 12)
+    }
+
     @Test("Invalid modes and missing tokens reject the entire batch in all builds")
     func rejectBatch() throws {
         let theme = try base()
@@ -82,7 +126,7 @@ struct ThemeOverridesTests {
         let alias = Theme.Alias<OverrideSurfaceGroup>(rawValue: "brand/accent")
         var changes = ThemeOverrides()
         #expect(throws: ThemeValidationError.self) {
-            try changes.set(alias, modes: ["light": RawColor.Mode(hex: "#FFFFFF", alpha: 1)])
+            try changes.set(alias, modes: ["light": .init(hex: "#FFFFFF")])
         }
         #expect(changes == ThemeOverrides())
     }

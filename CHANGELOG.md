@@ -43,6 +43,8 @@ Keep using `@ThemeReader private var theme` and declaring custom accessors on `T
 
 Replace `ThemeOverrides(tokens:)` and `ThemeTokenOverride` with a mutable batch. Replace `WithThemeOverrides` with the view modifier. For alias group errors, catch `ThemeValidationError` in place of `ThemeTokenOverrideError`.
 
+Replace `RawColor.Mode`, `RawFont.Mode` and `RawUnit.Mode` with `Theme.Colors.Value`, `Theme.Fonts.Value` and `Theme.Units.Value`. The token containers are internal. Use `.original`, `.upper` or `.lower` for font casing. Swift initializers default to full opacity, zero letter spacing and original casing. The JSON fields remain required. Invalid Swift color values now reject the override batch through validation in all builds.
+
 ```swift
 var campaign = ThemeOverrides()
 try campaign.set(.radiusCard, modes: ["compact": 8, "regular": 12])
