@@ -256,23 +256,43 @@ Unit groups are separate alias scopes. `spacing` and `radius`, for example, gene
 
 ## Assets
 
-Asset generation creates typed aliases for `.imageset` entries. Regular image sets become `Theme.AssetAlias<IconAsset>`; image sets below a folder named `Illustration` or `Illustrations` become `Theme.AssetAlias<IllustrationAsset>`.
+Choose the parameter type according to the images your component accepts.
 
-An alias carries the catalogue name and an optional bundle:
+| Category | Bundled only | URL only | Either origin |
+| --- | --- | --- | --- |
+| Icon | `LocalIcon` | `RemoteIcon` | `Icon` |
+| Illustration | `LocalIllustration` | `RemoteIllustration` | `Illustration` |
 
-```swift
-let icon: Theme.IconAlias = .close
-let image = Image(icon.rawValue, bundle: icon.bundle)
-```
+For a local-only parameter, pass a generated member such as `.themeSpark` and render it with `Image(icon.resource)`. The [generator](code-generation.md#asset-catalogue-rules) records the owning bundle, so a client importing your design system can use its public assets without access to that package's `Bundle.module`.
 
-Asset aliases name resources; Gamma does not impose an image-loading abstraction.
-
-Aliases generated into an Xcode app target default to the main bundle. In a Swift package target, pass that target's resource bundle explicitly because generated aliases cannot expose its internal `Bundle.module` outside the module:
+A component that accepts either origin switches on the asset. For example, an event can supply a remote illustration or use artwork from the app.
 
 ```swift
-let icon: Theme.IconAlias = .close
-let image = Image(icon.rawValue, bundle: .module)
+import Gamma
+import SwiftUI
+
+struct EventArtwork: View {
+    let illustration: Illustration
+
+    var body: some View {
+        switch illustration {
+        case .local(let local):
+            Image(local.resource)
+        case .remote(let remote):
+            AsyncImage(url: remote.url)
+        }
+    }
+}
+
+func artwork(for url: URL?) -> EventArtwork {
+    if let url { return EventArtwork(illustration: .remote(url)) }
+    return EventArtwork(illustration: .local(.tokenFlow))
+}
 ```
+
+Here, `.tokenFlow` comes from `Illustrations/token-flow.imageset`. Both `.remote(url)` and `.remote(RemoteIllustration(url: url))` create the same value. A remote-only component accepts `RemoteIllustration(url: url)` directly. Gamma stores the URL unchanged. Your app decides which URLs to trust and how to fetch, cache and display the images.
+
+To define a category, declare a marker such as `enum Cover: AssetType {}`. Use `LocalAsset<Cover>`, `RemoteAsset<Cover>` or `Asset<Cover>` for your parameters. Wrap an existing image resource with `LocalAsset<Cover>(resource: resource)`. The compiler keeps covers distinct from icons and illustrations.
 
 ## Theme defaults
 

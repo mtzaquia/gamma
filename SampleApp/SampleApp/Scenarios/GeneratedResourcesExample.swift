@@ -65,8 +65,8 @@ private struct ResourcePreview: View {
                 Group {
                     switch resource {
                     case .icon:
-                        let icon: Theme.IconAlias = .themeSpark
-                        Image(icon.rawValue, bundle: icon.bundle)
+                        let icon: LocalIcon = .themeSpark
+                        Image(icon.resource)
                             .renderingMode(.template)
                             .resizable()
                             .scaledToFit()
@@ -76,8 +76,8 @@ private struct ResourcePreview: View {
                             .accessibilityIdentifier(SampleAppAccessibility.resourcesIcon)
 
                     case .illustration:
-                        let illustration: Theme.AssetAlias<IllustrationAsset> = .tokenFlow
-                        Image(illustration.rawValue, bundle: illustration.bundle)
+                        let illustration: LocalIllustration = .tokenFlow
+                        Image(illustration.resource)
                             .resizable()
                             .scaledToFit()
                             .accessibilityLabel("Generated token flow illustration")
@@ -100,8 +100,8 @@ private enum SampleResource: String, CaseIterable, Identifiable {
 
     var aliasDescription: String {
         switch self {
-        case .icon: "Theme.IconAlias.themeSpark"
-        case .illustration: "Theme.AssetAlias<IllustrationAsset>.tokenFlow"
+        case .icon: "LocalIcon.themeSpark"
+        case .illustration: "LocalIllustration.tokenFlow"
         }
     }
 }

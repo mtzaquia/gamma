@@ -110,11 +110,14 @@ Grouped keys must contain exactly two non-empty components and begin with the ex
 
 ## Asset catalogue rules
 
-- Image sets are discovered recursively.
-- Any path component beginning with `!` excludes that subtree.
-- A folder named `Illustration` or `Illustrations`, case-insensitively, selects illustration aliases.
-- Catalogue folders are otherwise flattened: aliases use the `.imageset` basename, not an Xcode namespace.
-- Duplicate basenames fail generation and list every conflicting path. Rename one image set so every generated alias is unambiguous.
+The plugin and the CLI generate public members on [local asset types](tokens.md#assets). Each member wraps an `ImageResource` from the target that compiles the generated file. Swift packages use `Bundle.module`. Apps and frameworks use the bundle containing the generated class. Include the catalogue in that target's resources.
+
+- The generator discovers image sets recursively and skips subtrees whose names start with `!`.
+- A folder named `Illustration` or `Illustrations`, ignoring case, selects `LocalIllustration`. Other image sets produce `LocalIcon` members.
+- Folders with **Provides Namespace** enabled contribute to both the lookup path and the Swift member name. For example, `Actions/close.imageset` becomes `.actionsClose` with the resource name `Actions/close`. Without that setting it becomes `.close` with the name `close`.
+- Two image sets with the same qualified resource name conflict even across categories. Enable a folder namespace or rename a set. Distinct resource names must also produce unique Swift members within their category.
+
+The CLI's assets template also accepts explicit names in a theme's `assets` and `illustrations` dictionaries. The build plugin discovers assets from catalogues. URL references are created at runtime.
 
 ## Troubleshooting Xcode
 

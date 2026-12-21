@@ -123,7 +123,7 @@ private struct Inputs {
     }
 }
 
-// Asset aliases depend on names throughout the catalogue, not only its root.
+// Folder metadata controls the namespace of every image set below it.
 // Track every directory so nested additions, removals, and renames invalidate
 // the command without making image pixel changes regenerate unchanged aliases.
 private func dependencyURLs(for inputs: [URL]) -> [URL] {
@@ -136,7 +136,8 @@ private func dependencyURLs(for inputs: [URL]) -> [URL] {
         ) else { continue }
 
         for case let url as URL in enumerator {
-            if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+            if url.lastPathComponent == "Contents.json" ||
+                (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
                 dependencies.insert(url)
             }
         }

@@ -72,11 +72,11 @@ struct CatalogView: View {
     }
 
     private var introduction: some View {
-        let icon: Theme.IconAlias = .themeSpark
+        let icon: LocalIcon = .themeSpark
 
         return VStack(alignment: .leading, spacing: theme.unit(.spacingMedium)) {
             HStack(alignment: .top, spacing: theme.unit(.spacingMedium)) {
-                Image(icon.rawValue, bundle: icon.bundle)
+                Image(icon.resource)
                     .renderingMode(.template)
                     .resizable()
                     .scaledToFit()

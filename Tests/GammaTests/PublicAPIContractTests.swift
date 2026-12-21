@@ -20,6 +20,7 @@
 //  SOFTWARE.
 //
 
+import Foundation
 import SwiftUI
 import Testing
 import Gamma
@@ -72,6 +73,35 @@ private extension Theme.Alias where Scope == OnSurfaceColorGroup {
 
 @Suite("Public API contracts")
 struct PublicAPIContractTests {
+    @Test("An icon keeps its category when switching between local and remote sources")
+    func assetOrigins() throws {
+        let local = LocalIcon(resource: .init(name: "spark", bundle: .module))
+        let url = try #require(URL(string: "https://example.com/avatar.png"))
+        let remote = RemoteIcon(url: url)
+        let icons: [Icon] = [.local(local), .remote(url), .remote(remote), .remote(.init(url: url))]
+        #expect(Set(icons) == [.local(local), .remote(remote)])
+        for icon in icons {
+            switch icon {
+            case .local(let asset):
+                #expect(asset.resource == local.resource)
+                _ = Image(asset.resource)
+            case .remote(let asset):
+                #expect(asset.url == url)
+            }
+        }
+        let illustration: Illustration = .remote(url)
+        #expect(illustration == .remote(RemoteIllustration(url: url)))
+    }
+
+    @Test("Custom asset categories support both origins")
+    func customAssetCategory() throws {
+        enum Cover: AssetType {}
+        let url = try #require(URL(string: "https://example.com/cover.jpg"))
+        let cover = LocalAsset<Cover>(resource: .init(name: "cover", bundle: .module))
+        let covers: [Asset<Cover>] = [.local(cover), .remote(url)]
+        #expect(covers.last == .remote(RemoteAsset<Cover>(url: url)))
+    }
+
     @Test("Alias groups retain their family and raw token key")
     func aliasesRetainGroupAndFamily() {
         let color: SurfaceColorAlias = .surfacePrimary

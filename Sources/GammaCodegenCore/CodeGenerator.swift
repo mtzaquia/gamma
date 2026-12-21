@@ -123,13 +123,7 @@ public enum GammaCodeGenerator {
             return GenerationOutput(source: try renderTokens(documents, bundleRoots: bundleRoots))
 
         case .assets:
-            let catalogue = try mergeAssetInputs(inputURLs)
-            return GenerationOutput(
-                source: try renderAssets(
-                    assets: catalogue.assets,
-                    illustrations: catalogue.illustrations
-                )
-            )
+            return GenerationOutput(source: try renderAssets(inputURLs.flatMap(assetEntries)))
         }
     }
 }
@@ -196,9 +190,10 @@ private extension GammaCodeGenerator {
         let path: String?
     }
 
-    struct AssetCatalogue {
-        let assets: [String: Asset]
-        let illustrations: [String: Asset]
+    struct AssetEntry {
+        let name: String
+        let path: String
+        let isIllustration: Bool
     }
 
     static func decodeDocument(at url: URL) throws -> ThemeDocument {
@@ -237,130 +232,59 @@ private extension GammaCodeGenerator {
         }
     }
 
-    static func mergeAssetInputs(_ inputURLs: [URL]) throws -> AssetCatalogue {
-        var assets: [String: Asset] = [:]
-        var illustrations: [String: Asset] = [:]
-        var assetPaths: [String: [String]] = [:]
-        var illustrationPaths: [String: [String]] = [:]
-
-        for inputURL in inputURLs {
-            let input: AssetCatalogue
-            if inputURL.pathExtension.lowercased() == "xcassets" {
-                input = try crawlAssetCatalogue(at: inputURL)
-            } else {
-                let document = try decodeDocument(at: inputURL)
-                input = AssetCatalogue(
-                    assets: document.assets,
-                    illustrations: document.illustrations
-                )
-            }
-
-            for (name, asset) in input.assets.sorted(by: { $0.key < $1.key }) {
-                assets[name] = asset
-                assetPaths[name, default: []].append(asset.path ?? "\(inputURL.path)#assets.\(name)")
-            }
-            for (name, illustration) in input.illustrations.sorted(by: { $0.key < $1.key }) {
-                illustrations[name] = illustration
-                illustrationPaths[name, default: []].append(
-                    illustration.path ?? "\(inputURL.path)#illustrations.\(name)"
-                )
+    static func assetEntries(at url: URL) throws -> [AssetEntry] {
+        guard url.pathExtension.lowercased() == "xcassets" else {
+            let document = try decodeDocument(at: url)
+            return document.assets.map { name, asset in
+                AssetEntry(name: name, path: asset.path ?? "\(url.path)#assets.\(name)", isIllustration: false)
+            } + document.illustrations.map { name, asset in
+                AssetEntry(name: name, path: asset.path ?? "\(url.path)#illustrations.\(name)", isIllustration: true)
             }
         }
 
-        try validateUniqueBasenames(pathsByBasename: assetPaths, kind: "asset")
-        try validateUniqueBasenames(pathsByBasename: illustrationPaths, kind: "illustration")
-        return AssetCatalogue(
-            assets: assets,
-            illustrations: illustrations
-        )
+        var entries: [AssetEntry] = []
+        func visit(_ folder: URL, namespace: String, isIllustration: Bool) throws {
+            let children = try FileManager.default.contentsOfDirectory(
+                at: folder, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+                options: .skipsHiddenFiles
+            )
+            for child in children where !child.lastPathComponent.hasPrefix("!") {
+                let info = try child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                guard info.isDirectory == true, info.isSymbolicLink != true else { continue }
+                if child.pathExtension.lowercased() == "imageset" {
+                    entries.append(AssetEntry(
+                        name: namespace + child.deletingPathExtension().lastPathComponent,
+                        path: child.path,
+                        isIllustration: isIllustration
+                    ))
+                } else {
+                    let name = child.lastPathComponent
+                    let prefix = try providesNamespace(child) ? namespace + name + "/" : namespace
+                    let artwork = isIllustration || ["illustration", "illustrations"].contains(name.lowercased())
+                    try visit(child, namespace: prefix, isIllustration: artwork)
+                }
+            }
+        }
+        try visit(url, namespace: "", isIllustration: false)
+        return entries
     }
 
-    static func crawlAssetCatalogue(at rootURL: URL) throws -> AssetCatalogue {
-        let fileManager = FileManager.default
-        guard rootURL.pathExtension.lowercased() == "xcassets",
-              fileManager.fileExists(atPath: rootURL.path)
-        else {
-            throw CodeGenerationError.invalidInput("Path is not an .xcassets directory: \(rootURL.path)")
-        }
-
-        guard let enumerator = fileManager.enumerator(
-            at: rootURL,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        ) else {
-            throw CodeGenerationError.invalidInput("Could not enumerate asset catalogue: \(rootURL.path)")
-        }
-
-        let imageSets = enumerator
-            .compactMap { $0 as? URL }
-            .filter { $0.pathExtension.lowercased() == "imageset" }
-            .filter { url in
-                relativeComponents(of: url, under: rootURL)
-                    .allSatisfy { !$0.hasPrefix("!") }
+    static func providesNamespace(_ folder: URL) throws -> Bool {
+        let metadata = folder.appendingPathComponent("Contents.json")
+        guard FileManager.default.fileExists(atPath: metadata.path) else { return false }
+        do {
+            struct Folder: Decodable {
+                struct Properties: Decodable {
+                    enum CodingKeys: String, CodingKey { case providesNamespace = "provides-namespace" }
+                    let providesNamespace: Bool?
+                }
+                let properties: Properties?
             }
-            .sorted { $0.path < $1.path }
-
-        var assets: [String: Asset] = [:]
-        var illustrations: [String: Asset] = [:]
-        var assetPaths: [String: [String]] = [:]
-        var illustrationPaths: [String: [String]] = [:]
-
-        for imageSet in imageSets {
-            let basename = imageSet.deletingPathExtension().lastPathComponent
-            let components = relativeComponents(of: imageSet, under: rootURL)
-            let isIllustration = components.contains {
-                ["illustration", "illustrations"].contains($0.lowercased())
-            }
-
-            if isIllustration {
-                appendAsset(
-                    basename: basename,
-                    path: imageSet.path,
-                    assets: &illustrations,
-                    paths: &illustrationPaths
-                )
-            } else {
-                appendAsset(
-                    basename: basename,
-                    path: imageSet.path,
-                    assets: &assets,
-                    paths: &assetPaths
-                )
-            }
+            let folder = try JSONDecoder().decode(Folder.self, from: Data(contentsOf: metadata))
+            return folder.properties?.providesNamespace == true
+        } catch {
+            throw CodeGenerationError.invalidInput("\(metadata.path): \(error.localizedDescription)")
         }
-
-        try validateUniqueBasenames(pathsByBasename: assetPaths, kind: "asset")
-        try validateUniqueBasenames(pathsByBasename: illustrationPaths, kind: "illustration")
-        return AssetCatalogue(assets: assets, illustrations: illustrations)
-    }
-
-    static func appendAsset(
-        basename: String,
-        path: String,
-        assets: inout [String: Asset],
-        paths: inout [String: [String]]
-    ) {
-        assets[basename] = Asset(path: path)
-        paths[basename, default: []].append(path)
-    }
-
-    static func validateUniqueBasenames(
-        pathsByBasename: [String: [String]],
-        kind: String
-    ) throws {
-        let duplicates = pathsByBasename
-            .filter { $0.value.count > 1 }
-            .sorted { $0.key < $1.key }
-        guard let duplicate = duplicates.first else { return }
-
-        let pathList = duplicate.value.sorted().map { "  - \($0)" }.joined(separator: "\n")
-        throw CodeGenerationError.invalidInput(
-            """
-            Duplicate \(kind) basename \(duplicate.key.debugDescription):
-            \(pathList)
-            Rename one entry so every generated alias is unambiguous.
-            """
-        )
     }
 
     static func relativeComponents(of url: URL, under rootURL: URL) -> [String] {
@@ -513,10 +437,8 @@ private extension GammaCodeGenerator {
     static func validateThemeTypeCollisions(extensionFamilies: [String]) throws {
         var generated: [String: [String]] = [
             "Alias": ["built-in Theme.Alias"],
-            "AssetAlias": ["built-in Theme.AssetAlias"],
             "Colors": ["built-in Theme.Colors"],
             "Fonts": ["built-in Theme.Fonts"],
-            "IconAlias": ["built-in Theme.IconAlias"],
             "Units": ["built-in Theme.Units"],
         ]
 
@@ -544,41 +466,49 @@ private extension GammaCodeGenerator {
             : url.deletingPathExtension().lastPathComponent
     }
 
-    static func renderAssets(
-        assets: [String: Asset],
-        illustrations: [String: Asset]
-    ) throws -> String {
-        try validateCollisions(scope: "icon asset aliases", sources: Array(assets.keys), transform: tokenAccessor)
-        try validateCollisions(
-            scope: "illustration asset aliases",
-            sources: Array(illustrations.keys),
-            transform: tokenAccessor
-        )
+    static func renderAssets(_ entries: [AssetEntry]) throws -> String {
+        // Both categories share one lookup namespace inside the compiled catalogue.
+        let byName = Dictionary(grouping: entries, by: \.name)
+        if let (name, matches) = byName.filter({ $0.value.count > 1 }).min(by: { $0.key < $1.key }) {
+            let paths = matches.map(\.path).sorted().map { "  - \($0)" }.joined(separator: "\n")
+            throw CodeGenerationError.invalidInput(
+                "Duplicate asset basename \(name.debugDescription):\n\(paths)\n"
+                + "Rename an image set or enable a folder namespace."
+            )
+        }
 
         var writer = SourceWriter()
         writer.line("// swiftlint:disable:next file_header")
         writer.line("// periphery:ignore:all")
         writer.line("#if canImport(Gamma)")
         writer.blankLine()
+        writer.line("import DeveloperToolsSupport")
+        writer.line("import Foundation")
         writer.line("import Gamma")
         writer.blankLine()
-        writer.line("// MARK: - Theme Assets")
-        try writer.block("public extension Theme.AssetAlias where Asset == IconAsset") { writer in
-            for key in assets.keys.sorted() {
-                writer.line("static let \(try tokenAccessor(key)) = Self(rawValue: \(swiftStringLiteral(key)))")
-            }
+        writer.block("nonisolated private final class GammaAssetBundle") { writer in
+            writer.line("#if SWIFT_PACKAGE")
+            writer.line("static let bundle = Bundle.module")
+            writer.line("#else")
+            writer.line("static let bundle = Bundle(for: GammaAssetBundle.self)")
+            writer.line("#endif")
         }
 
-        if !illustrations.isEmpty {
+        for (kind, illustration) in [("IconAsset", false), ("IllustrationAsset", true)] {
+            let names = entries.filter { $0.isIllustration == illustration }.map(\.name).sorted()
+            guard !names.isEmpty else { continue }
+            try validateCollisions(scope: kind, sources: names, transform: tokenAccessor)
             writer.blankLine()
-            writer.line("// MARK: - Theme Illustrations")
-            try writer.block("public extension Theme.AssetAlias where Asset == IllustrationAsset") { writer in
-                for key in illustrations.keys.sorted() {
-                    writer.line("static let \(try tokenAccessor(key)) = Self(rawValue: \(swiftStringLiteral(key)))")
+            try writer.block("public extension LocalAsset where Kind == \(kind)") { writer in
+                for name in names {
+                    let accessor = try tokenAccessor(name)
+                    writer.line(
+                        "nonisolated static let \(accessor) = Self(resource: "
+                        + ".init(name: \(swiftStringLiteral(name)), bundle: GammaAssetBundle.bundle))"
+                    )
                 }
             }
         }
-
         writer.blankLine()
         writer.line("#endif")
         return writer.source

@@ -69,6 +69,12 @@ Gamma 3 removes `GammaGeneratePlugin` and the `swift package generate-gamma` com
 
 Pass all variants together for contract validation. Generated `ThemeResource.fileName` values now include the bundle-relative path for copied folders. Regenerate checked-in references for nested resources.
 
+## Asset references
+
+Regenerate asset files for Gamma 3. Replace `Theme.IconAlias` with `LocalIcon` and `Theme.AssetAlias<IllustrationAsset>` with `LocalIllustration`. For custom categories, replace `Theme.AssetAlias<Kind>` with `LocalAsset<Kind>`. Use `Image(asset.resource)` in place of `Image(asset.rawValue, bundle: asset.bundle)`. Catalogue namespaces now contribute to the generated member name.
+
+Use `RemoteIcon` or `RemoteIllustration` for URL-only parameters. Components accepting either origin use `Icon` or `Illustration` and receive `.local(.themeSpark)` or `.remote(url)`. See [Assets](docs/tokens.md#assets) for an example.
+
 ## Alias completion
 
 `theme.color(.)`, `theme.font(.)` and `theme.unit(.)` give completion a concrete family. Existing calls with stored group aliases continue to work. Custom accessors can use the same [two overloads](docs/theme-extensions.md#resolve-the-selected-payload) to support both forms. The generated aliases and theme JSON stay the same.

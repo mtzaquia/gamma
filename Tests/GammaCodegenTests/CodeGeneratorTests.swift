@@ -73,6 +73,60 @@ struct CodeGeneratorTests {
         }
     }
 
+    @Test("Asset namespaces qualify runtime names and Swift members independently of category folders")
+    func namespacedAssets() throws {
+        try withTemporaryDirectory { directory in
+            let catalogue = directory.appendingPathComponent("Assets.xcassets")
+            for path in ["Actions/close", "Navigation/close", "Actions/Illustrations/Empty/close", "!Hidden/close"] {
+                try FileManager.default.createDirectory(
+                    at: catalogue.appendingPathComponent("\(path).imageset"), withIntermediateDirectories: true
+                )
+            }
+            for group in ["Actions", "Navigation", "Actions/Illustrations/Empty"] {
+                try write(
+                    ["properties": ["provides-namespace": true]],
+                    to: catalogue.appendingPathComponent("\(group)/Contents.json")
+                )
+            }
+            let source = try GammaCodeGenerator.generate(inputURL: catalogue, template: .assets).source
+            #expect(source.contains("import DeveloperToolsSupport"))
+            #expect(source.contains("public extension LocalAsset where Kind == IconAsset"))
+            #expect(source.contains("static let actionsClose = Self(resource: .init(name: \"Actions/close\""))
+            #expect(source.contains("static let navigationClose"))
+            #expect(source.contains("public extension LocalAsset where Kind == IllustrationAsset"))
+            #expect(source.contains("static let actionsEmptyClose = Self(resource: .init(name: \"Actions/Empty/close\""))
+            #expect(!source.contains("static let close "))
+        }
+    }
+
+    @Test("Icons and illustrations cannot claim the same unqualified resource")
+    func sharedAssetNames() throws {
+        try withTemporaryDirectory { directory in
+            let catalogue = directory.appendingPathComponent("Assets.xcassets")
+            for path in ["Icons/star.imageset", "Illustrations/star.imageset"] {
+                try FileManager.default.createDirectory(
+                    at: catalogue.appendingPathComponent(path), withIntermediateDirectories: true
+                )
+            }
+            #expect(throws: CodeGenerationError.self) {
+                try GammaCodeGenerator.generate(inputURL: catalogue, template: .assets)
+            }
+        }
+    }
+
+    @Test("CLI theme asset declarations generate the same typed local resources")
+    func declaredAssets() throws {
+        try withTemporaryDirectory { directory in
+            let file = directory.appendingPathComponent("Brand.theme.json")
+            try write(validThemeDocument(extensions: [
+                "assets": ["close": [:]], "illustrations": ["empty-state": [:]],
+            ]), to: file)
+            let source = try GammaCodeGenerator.generate(inputURL: file, template: .assets).source
+            #expect(source.contains("static let close = Self(resource: .init(name: \"close\""))
+            #expect(source.contains("static let emptyState = Self(resource: .init(name: \"empty-state\""))
+        }
+    }
+
     @Test("Duplicate asset basenames fail with every conflicting path")
     func duplicateAssetsFail() throws {
         try withTemporaryDirectory { directory in

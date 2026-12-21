@@ -113,12 +113,12 @@ nonisolated final class SampleAppUITests: XCTestCase {
 
         XCTAssertTrue(element(A11y.resourcesScreen).waitForExistence(timeout: 3))
         XCTAssertTrue(element(A11y.resourcesIcon).waitForExistence(timeout: 2))
-        XCTAssertTrue(waitForLabelContaining("Theme.IconAlias.themeSpark", on: element(A11y.resourcesStatus)))
+        XCTAssertTrue(waitForLabelContaining("LocalIcon.themeSpark", on: element(A11y.resourcesStatus)))
 
         app.segmentedControls[A11y.resourcesPicker].buttons["Illustration"].tap()
 
         XCTAssertTrue(element(A11y.resourcesIllustration).waitForExistence(timeout: 2))
-        XCTAssertTrue(waitForLabelContaining("IllustrationAsset", on: element(A11y.resourcesStatus)))
+        XCTAssertTrue(waitForLabelContaining("LocalIllustration.tokenFlow", on: element(A11y.resourcesStatus)))
     }
 
     @MainActor
