@@ -258,6 +258,19 @@ struct ThemeValidationTests {
         let mode = try #require(Theme.Colors.Value(hexa: value))
         #expect(mode.hex == "#aAbBcC")
         #expect(mode.alpha == 128.0 / 255.0)
+        let encoded = try JSONEncoder().encode(mode)
+        let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        #expect(object.keys.sorted() == ["alpha", "hex"])
+        #expect(try JSONDecoder().decode(Theme.Colors.Value.self, from: encoded) == mode)
+    }
+
+    @Test("Theme JSON requires exactly #RRGGBB", arguments: [
+        "111111", "#111111 ", "#111111\n", " #111111", "#+11111", "#12345Z", "#111111FF",
+    ])
+    func strictThemeHex(value: String) throws {
+        let literal = String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
+        let source = Self.validThemeJSON.replacingOccurrences(of: "\"#111111\"", with: literal)
+        #expect(throws: DecodingError.self) { try decode(source) }
     }
 
     @Test("Platform colors reject partial hexadecimal input", arguments: ["#1234ZZ", "#1ZZZZZ", "##112233", "11#2233", "0x1234"])

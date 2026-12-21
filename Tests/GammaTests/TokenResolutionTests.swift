@@ -41,6 +41,78 @@ struct TokenResolutionTests {
         ThemeProxy(theme: theme, modes: .init(), colorScheme: .light)
     }
 
+    private func expectSRGB(
+        _ color: Color, in scheme: ColorScheme, _ rgb: [Int], alpha: Float = 1,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        var environment = EnvironmentValues()
+        environment.colorScheme = scheme
+        let value = color.resolve(in: environment)
+        let bytes = [value.red, value.green, value.blue].map { Int(($0 * 255).rounded()) }
+        #expect(bytes == rgb, sourceLocation: sourceLocation)
+        #expect(abs(value.opacity - alpha) < 0.00001, sourceLocation: sourceLocation)
+    }
+
+    @Test("Platform hex convenience preserves sRGB without a leading hash")
+    func platformSRGB() throws {
+#if canImport(UIKit)
+        let color = Color(uiColor: try #require(UIColor(hex: "  cc2266 ")))
+#elseif canImport(AppKit)
+        let color = Color(nsColor: try #require(NSColor(hex: "  cc2266 ")))
+#endif
+        expectSRGB(color, in: .light, [204, 34, 102])
+    }
+
+    @Test("A single dynamic color preserves the event's sRGB bytes across appearance changes")
+    func dynamicSRGB() throws {
+        let event = try ThemeResource(fileName: "Event.theme.json", bundle: .module).load()
+        let color = proxy(event).color(Theme.Alias<Theme.Colors>(rawValue: "content/text"))
+        expectSRGB(color, in: .light, [204, 34, 102])
+        expectSRGB(color, in: .dark, [238, 238, 238])
+        expectSRGB(color, in: .light, [204, 34, 102])
+    }
+
+    @Test("A same-ID download and an alpha-only override leave earlier dynamic colors intact")
+    func replacementColors() throws {
+        let base = try theme()
+        let alias = Theme.Alias<Theme.Colors>(rawValue: "content/text")
+        let original = proxy(base).color(alias)
+        let url = try #require(Bundle.module.url(forResource: "Modifier.theme", withExtension: "json"))
+        let source = try String(contentsOf: url, encoding: .utf8)
+            .replacingOccurrences(of: "#111111", with: "#808080")
+            .replacingOccurrences(of: "#EEEEEE", with: "#007AFF")
+        let remote = try base.decodeVariant(from: Data(source.utf8))
+        let downloaded = proxy(remote).color(alias)
+        var changes = ThemeOverrides()
+        try changes.set(alias, modes: [
+            "light": .init(hex: "#808080", alpha: 0.25),
+            "dark": try #require(Theme.Colors.Value(hexa: "#007AFF80")),
+        ])
+        let scoped = proxy(try remote.applying(changes)).color(alias)
+        expectSRGB(scoped, in: .light, [128, 128, 128], alpha: 0.25)
+        expectSRGB(scoped, in: .dark, [0, 122, 255], alpha: 128 / 255)
+        expectSRGB(downloaded, in: .light, [128, 128, 128])
+        expectSRGB(proxy(remote).color(alias), in: .dark, [0, 122, 255])
+        expectSRGB(original, in: .light, [17, 17, 17])
+        expectSRGB(original, in: .dark, [238, 238, 238])
+    }
+
+    @Test("A missing color mode falls back only in the affected appearance")
+    func missingColorMode() throws {
+        let base = try theme()
+        let alias = Theme.Alias<Theme.Colors>(rawValue: "content/text")
+        func color(light: String, dark: String) -> Color {
+            let modes = ThemeModes(colors: .init(light: light, dark: dark))
+            return ThemeProxy(theme: base, modes: modes, colorScheme: .light).color(alias)
+        }
+        let noLight = color(light: "missing", dark: "dark")
+        let noDark = color(light: "light", dark: "missing")
+        expectSRGB(noLight, in: .light, [0, 0, 0])
+        expectSRGB(noLight, in: .dark, [238, 238, 238])
+        expectSRGB(noDark, in: .light, [17, 17, 17])
+        expectSRGB(noDark, in: .dark, [255, 255, 255])
+    }
+
     @Test("A rejected color alias cannot replace a valid color in another reader")
     func colorIsolation() throws {
         let base = try theme()

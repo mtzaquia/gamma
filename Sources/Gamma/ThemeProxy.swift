@@ -180,10 +180,22 @@ nonisolated private extension ThemeProxy {
     }
 }
 
-/// A dynamic color depends only on the two selected values.
+/// Cache the rendered components, independent of the spelling of the hex strings.
 nonisolated private struct ColorPair: Hashable, Sendable {
-    let light: Theme.Colors.Value?
-    let dark: Theme.Colors.Value?
+    private struct Value: Hashable, Sendable {
+        let rgb: UInt32
+        let alpha: Double
+
+        var color: PlatformColor { PlatformColor(rgb: rgb, alpha: alpha) }
+    }
+
+    private let light: Value
+    private let dark: Value
+
+    init(light: Theme.Colors.Value?, dark: Theme.Colors.Value?) {
+        self.light = Value(rgb: light?.rgb ?? 0x000000, alpha: light?.alpha ?? 1)
+        self.dark = Value(rgb: dark?.rgb ?? 0xFFFFFF, alpha: dark?.alpha ?? 1)
+    }
 
 #if !os(watchOS)
     private static let cache = BoundedCache<Self, Color>(countLimit: 256)
@@ -191,12 +203,11 @@ nonisolated private struct ColorPair: Hashable, Sendable {
 
     func color(for scheme: ColorScheme) -> Color {
 #if os(watchOS)
-        let chosen = scheme == .dark ? dark : light
-        return Color(uiColor: chosen.flatMap(platformColor) ?? (scheme == .dark ? .white : .black))
+        return Color(uiColor: (scheme == .dark ? dark : light).color)
 #else
         if let cached = Self.cache[self] { return cached }
-        let light = light.flatMap(platformColor) ?? .black
-        let dark = dark.flatMap(platformColor) ?? .white
+        let light = light.color
+        let dark = dark.color
 #if canImport(UIKit)
         let color = Color(uiColor: UIColor { @Sendable trait in
             trait.userInterfaceStyle == .dark ? dark : light
@@ -210,14 +221,4 @@ nonisolated private struct ColorPair: Hashable, Sendable {
         return color
 #endif
     }
-
-    private func platformColor(_ mode: Theme.Colors.Value) -> PlatformColor? {
-        PlatformColor(hex: mode.hex)?.withAlphaComponent(mode.alpha)
-    }
 }
-
-#if canImport(UIKit)
-private typealias PlatformColor = UIColor
-#elseif canImport(AppKit)
-private typealias PlatformColor = NSColor
-#endif

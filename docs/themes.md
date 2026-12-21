@@ -37,7 +37,7 @@ Defaults reference keys in the same document.
 
 ## Colors
 
-Each color mode contains a six-digit `#RRGGBB` value and an alpha between `0` and `1`.
+Each color mode contains a six-digit sRGB value in `#RRGGBB` format and an alpha between `0` and `1`. The leading `#` is required in theme JSON. Keep opacity in `alpha` even for fully opaque colors.
 
 ```json
 "surface/background": {

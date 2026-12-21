@@ -105,6 +105,6 @@ A custom family keeps its decoded values with the corresponding JSON payload. Re
 
 Gamma skips cache insertion when the named primary face or a cascade is unavailable. The next lookup can pick up a newly registered face even if the view that started registration has disappeared.
 
-On iOS and macOS, dynamic colors are cached by the selected light and dark values, including alpha. On watchOS, Gamma renders the value selected by the current appearance. A rejected alias cannot replace a valid color in the cache.
+Gamma parses each sRGB value once when it decodes or constructs the color. On iOS and macOS, the cache holds up to 256 dynamic colors keyed by the RGB and alpha values for both appearances. A missing light mode falls back to black and a missing dark mode falls back to white. The other appearance keeps its own value. On watchOS, Gamma renders the value selected by the current appearance.
 
 Next: [Using tokens](tokens.md)

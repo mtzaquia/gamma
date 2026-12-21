@@ -24,35 +24,26 @@ import GammaSchema
 import SwiftUI
 
 #if canImport(UIKit)
-public extension UIColor {
-    /// Creates a UIKit color from six RGB hexadecimal digits, with an optional leading `#`.
-    nonisolated convenience init?(hex: String) {
-        guard let digits = themeHexDigits(hex, count: 6),
-              let rgb = UInt64(digits, radix: 16)
-        else { return nil }
-
-        self.init(
-            red: CGFloat((rgb & 0xFF0000) >> 16) / 255,
-            green: CGFloat((rgb & 0x00FF00) >> 8) / 255,
-            blue: CGFloat(rgb & 0x0000FF) / 255,
-            alpha: 1
-        )
-    }
-}
+typealias PlatformColor = UIColor
 #elseif canImport(AppKit)
-public extension NSColor {
-    /// Creates an AppKit color from six RGB hexadecimal digits, with an optional leading `#`.
-    nonisolated convenience init?(hex: String) {
-        guard let digits = themeHexDigits(hex, count: 6),
-              let rgb = UInt64(digits, radix: 16)
-        else { return nil }
+typealias PlatformColor = NSColor
+#endif
 
-        self.init(
-            calibratedRed: CGFloat((rgb & 0xFF0000) >> 16) / 255,
-            green: CGFloat((rgb & 0x00FF00) >> 8) / 255,
-            blue: CGFloat(rgb & 0x0000FF) / 255,
-            alpha: 1
-        )
+extension PlatformColor {
+    /// Creates an sRGB color from six hexadecimal digits, with an optional leading `#`.
+    public nonisolated convenience init?(hex: String) {
+        guard let rgb = parseThemeHex(themeHexDigits(hex), count: 6) else { return nil }
+        self.init(rgb: rgb, alpha: 1)
+    }
+
+    nonisolated convenience init(rgb: UInt32, alpha: CGFloat) {
+        let red = CGFloat(rgb >> 16) / 255
+        let green = CGFloat((rgb >> 8) & 0xFF) / 255
+        let blue = CGFloat(rgb & 0xFF) / 255
+#if canImport(UIKit)
+        self.init(red: red, green: green, blue: blue, alpha: alpha)
+#elseif canImport(AppKit)
+        self.init(srgbRed: red, green: green, blue: blue, alpha: alpha)
+#endif
     }
 }
-#endif

@@ -309,27 +309,37 @@ package typealias RawColor = RawToken<ThemeColorValue>
 package typealias RawFont = RawToken<ThemeFontValue>
 package typealias RawUnit = RawToken<CGFloat>
 
-/// A color for one theme mode. Gamma checks its format and opacity when validating the theme or applying overrides.
+/// An sRGB color for one theme mode. Gamma checks its format and opacity when validating the theme or applying overrides.
 public struct ThemeColorValue: Codable, Hashable, Sendable {
     public let hex: String
     public let alpha: Double
+    // Keep invalid inputs intact so validation can report all issues with their token paths.
+    package let rgb: UInt32?
+
+    private enum CodingKeys: CodingKey { case hex, alpha }
 
     /// Creates a color mode with a six-digit `#RRGGBB` value and opacity.
     public init(hex: String, alpha: Double = 1) {
         self.hex = hex
         self.alpha = alpha
+        rgb = hex.hasPrefix("#") ? parseThemeHex(hex.dropFirst(), count: 6) : nil
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            hex: container.decode(String.self, forKey: .hex),
+            alpha: container.decode(Double.self, forKey: .alpha)
+        )
     }
 
     /// Creates a color mode from an eight-digit `#RRGGBBAA` value.
     /// Returns `nil` instead of substituting a color when the input is malformed.
     public init?(hexa: String) {
-        guard let sanitized = themeHexDigits(hexa, count: 8),
-              let rgba = UInt64(sanitized, radix: 16)
-        else {
-            return nil
-        }
-
-        hex = "#" + sanitized.prefix(6)
+        let digits = themeHexDigits(hexa)
+        guard let rgba = parseThemeHex(digits, count: 8) else { return nil }
+        hex = "#" + digits.prefix(6)
+        rgb = rgba >> 8
         alpha = Double(rgba & 0xFF) / 255.0
     }
 }
@@ -439,7 +449,7 @@ package extension RawTheme {
             if mode.isEmpty {
                 issues.append(.init(path: path, message: "mode name must not be empty"))
             }
-            if value.hex.range(of: "^#[0-9A-Fa-f]{6}$", options: .regularExpression) == nil {
+            if value.rgb == nil {
                 issues.append(.init(path: "\(path).hex", message: "expected a six-digit #RRGGBB value"))
             }
             if !value.alpha.isFinite || !(0...1).contains(value.alpha) {
@@ -586,15 +596,15 @@ package extension Array where Element == ThemeValidationIssue {
     }
 }
 
-/// Normalizes an optional leading hash and surrounding whitespace, while
-/// requiring every remaining character to be an ASCII hexadecimal digit.
-package func themeHexDigits(_ value: String, count: Int) -> String? {
-    var digits = value.trimmingCharacters(in: .whitespacesAndNewlines)
-    if digits.hasPrefix("#") { digits.removeFirst() }
-    guard digits.utf8.count == count,
-          digits.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) })
-    else { return nil }
-    return digits
+/// Only convenience initializers accept surrounding whitespace and an optional hash.
+package func themeHexDigits(_ value: String) -> Substring {
+    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.dropFirst(trimmed.hasPrefix("#") ? 1 : 0)
+}
+
+package func parseThemeHex(_ digits: Substring, count: Int) -> UInt32? {
+    guard digits.utf8.count == count, digits.allSatisfy(\.isHexDigit) else { return nil }
+    return UInt32(digits, radix: 16)
 }
 
 private extension ThemeJSONValue {

@@ -105,6 +105,7 @@ Use `RemoteIcon` or `RemoteIllustration` for URL-only parameters. Components acc
 
 ## Resolution and caching
 
+- Gamma now interprets hex colors as sRGB on macOS, matching iOS. Check any colors you previously adjusted to compensate for the shift from AppKit's calibrated RGB. The JSON format stays the same.
 - Gamma reads units directly and caches dynamic colors by both selected color values. A rejected alias from the wrong group no longer affects valid color reads.
 - Gamma caches parsed text styles and concrete fonts separately. Each reader computes one selection per SwiftUI update. Changing the mode policy keeps registration ready when the font URLs stay the same.
 - Validation reports empty font cascade names with their index in the resolver output.
