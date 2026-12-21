@@ -48,6 +48,8 @@ A value must conform to `Decodable` and `Sendable`. Add `Encodable` when constru
 
 The generator creates `Theme.Alias<Theme.Gradients>` accessors for the entire family and a narrower type such as `Theme.Gradients.BrandAlias` for each nonempty group. An ungrouped token has only a family accessor. Multiple bundled variants must expose the same families and aliases. The roots `id`, `defaults`, `colors`, `fonts`, `units`, `assets` and `illustrations` are reserved.
 
+Gamma skips the legacy `assets` and `illustrations` fields when decoding a theme. This also applies to runtime-only families. Use [asset catalogues](code-generation.md#asset-catalogue-rules) for bundled images and [remote references](tokens.md#assets) for URLs.
+
 ## Select a mode
 
 Assign a mode on `ThemeModes` to select the family for validation, resolution and overrides. Assigning `nil` removes the selection.
@@ -125,6 +127,8 @@ A missing family, missing selection or malformed value rejects the entire downlo
 In the gradient example, Gamma decodes every stop as `Theme.Alias<Theme.Colors>` and checks that the colour exists. A group-specific alias also has to match its group. A typo in the first night stop of `brand/hero` rejects the download even if you selected only the day mode. Look for `brand/hero.modes.night.stops[0]` in the error. The same check runs when applying an override.
 
 Use `String` for text that carries no token reference. Standalone alias decoding outside a theme still accepts a string. Domain rules such as a minimum number of stops belong in your value’s decoder.
+
+For numeric fields, Gamma uses Foundation’s `Decimal` when possible and falls back to `Double` for wider exponents. Your value type still determines the final precision. If neither type can represent a number, the error identifies the field and any array index, such as `gradients.brand/hero.modes.day.stops[1].position`.
 
 ## Runtime-only families
 

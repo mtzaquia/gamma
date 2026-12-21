@@ -48,6 +48,61 @@ struct ThemeExtensionTests {
         #expect(hero.modes["light"]?.stops == ["color/start", "color/end"])
     }
 
+    @Test("Reserved asset keys are skipped even when their contents cannot be decoded as custom values")
+    func reservedAssetKeys() throws {
+        let reference = try decode(Self.themeJSON)
+        let source = Self.themeJSON.replacingOccurrences(
+            of: #""units": {}"#,
+            with: #""units": {}, "assets": {"legacy": 1e400}, "illustrations": {"old": {}}"#
+        )
+        let event = try reference.decodeVariant(from: Data(source.utf8), modes: [light])
+        #expect(event.extensionPayloads.keys.sorted() == ["gradients"])
+    }
+
+    @Test("Invalid JSON values retain the path to the failing array element", arguments: [
+        ("1e400", "outside the supported range"), (#""\uD800""#, "Invalid JSON string"),
+    ])
+    func nestedValueFailure(value: String, reason: String) throws {
+        let reference = try decode(Self.themeJSON)
+        let source = Self.themeJSON.replacingOccurrences(
+            of: #""color/start", "color/end""#, with: #""color/start", \#(value)"#
+        )
+        do {
+            _ = try reference.decodeVariant(from: Data(source.utf8), modes: [light])
+            Issue.record("Accepted invalid value \(value)")
+        } catch {
+            #expect(error.description.contains("gradients.brand/hero.modes.light.stops[1]"))
+            #expect(error.description.contains(reason))
+        }
+    }
+
+    @Test("Downloads and typed overrides preserve decimals, integer limits and wide exponents")
+    func numericPayloads() throws {
+        let json = """
+        {"fraction":0.123456789012345678901,"large":18446744073709551616,
+         "signed":-9223372036854775808,"unsigned":18446744073709551615,"scale":1e200}
+        """
+        let expected = try JSONDecoder().decode(Measurements.Value.self, from: Data(json.utf8))
+        let source = Self.themeJSON.replacingOccurrences(
+            of: #""units": {}"#,
+            with: #""units": {}, "measurements": {"sample": {"name":"Sample","group":"","modes":{"base":\#(json)}}}"#
+        )
+        let reference = try decode(source)
+        var modes = light
+        modes[Measurements.self] = "base"
+        let event = try reference.decodeVariant(from: Data(source.utf8), modes: [modes])
+        let alias = Theme.Alias<Measurements>(rawValue: "sample")
+        let reader = ThemeProxy(theme: event, modes: modes, colorScheme: .light)
+        #expect(reader.resolve(alias) == expected)
+
+        var replacement = expected
+        replacement.fraction = -expected.fraction
+        var changes = ThemeOverrides()
+        try changes.set(alias, modes: ["base": replacement])
+        let updated = try event.applying(changes, modes: modes)
+        #expect(ThemeProxy(theme: updated, modes: modes, colorScheme: .light).resolve(alias) == replacement)
+    }
+
     @Test("Selected families validate their shared token structure")
     func selectedFamilyStructureIsValidated() throws {
         let json = Self.themeJSON
@@ -464,6 +519,18 @@ struct ThemeExtensionTests {
       }
     }
     """
+}
+
+nonisolated private enum Measurements: ThemeExtension {
+    static let key = "measurements"
+
+    struct Value: Codable, Equatable, Sendable {
+        var fraction: Decimal
+        let large: Decimal
+        let signed: Int64
+        let unsigned: UInt64
+        let scale: Double
+    }
 }
 
 nonisolated private enum LinkedGradients<Scope: ThemeAliasScope>: ThemeExtension {

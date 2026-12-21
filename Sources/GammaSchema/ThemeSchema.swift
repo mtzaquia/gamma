@@ -73,9 +73,8 @@ package struct ThemeCodingKey: CodingKey {
 package enum ThemeJSONValue: Codable, Hashable, Sendable {
     case null
     case boolean(Bool)
-    case signedInteger(Int64)
-    case unsignedInteger(UInt64)
-    case number(Double)
+    case decimal(Decimal)
+    case floatingPoint(Double)
     case string(String)
     case array([Self])
     case object([String: Self])
@@ -84,25 +83,37 @@ package enum ThemeJSONValue: Codable, Hashable, Sendable {
         let container = try decoder.singleValueContainer()
         if container.decodeNil() {
             self = .null
+        } else if (try? decoder.container(keyedBy: ThemeCodingKey.self)) != nil {
+            // Probe only the container shape. A child failure must retain its own coding path.
+            self = .object(try container.decode([String: Self].self))
+        } else if (try? decoder.unkeyedContainer()) != nil {
+            self = .array(try container.decode([Self].self))
         } else if let value = try? container.decode(Bool.self) {
             self = .boolean(value)
-        } else if let value = try? container.decode(Int64.self) {
-            self = .signedInteger(value)
-        } else if let value = try? container.decode(UInt64.self) {
-            self = .unsignedInteger(value)
-        } else if let value = try? container.decode(Double.self) {
-            self = .number(value)
-        } else if let value = try? container.decode(String.self) {
-            self = .string(value)
-        } else if let value = try? container.decode([Self].self) {
-            self = .array(value)
-        } else if let value = try? container.decode([String: Self].self) {
-            self = .object(value)
         } else {
-            throw DecodingError.dataCorruptedError(
-                in: container,
-                debugDescription: "Expected a JSON value"
-            )
+            do {
+                self = .string(try container.decode(String.self))
+            } catch DecodingError.typeMismatch {
+                self = try Self.number(from: container)
+            } catch {
+                throw DecodingError.dataCorrupted(.init(
+                    codingPath: decoder.codingPath, debugDescription: "Invalid JSON string", underlyingError: error
+                ))
+            }
+        }
+    }
+
+    private static func number(from container: any SingleValueDecodingContainer) throws -> Self {
+        if let value = try? container.decode(Decimal.self) { return .decimal(value) }
+        // Double also supports exponents outside the range of Decimal.
+        do {
+            return .floatingPoint(try container.decode(Double.self))
+        } catch {
+            throw DecodingError.dataCorrupted(.init(
+                codingPath: container.codingPath,
+                debugDescription: "Number is outside the supported range of Decimal and Double",
+                underlyingError: error
+            ))
         }
     }
 
@@ -113,11 +124,9 @@ package enum ThemeJSONValue: Codable, Hashable, Sendable {
             try container.encodeNil()
         case let .boolean(value):
             try container.encode(value)
-        case let .signedInteger(value):
+        case let .decimal(value):
             try container.encode(value)
-        case let .unsignedInteger(value):
-            try container.encode(value)
-        case let .number(value):
+        case let .floatingPoint(value):
             try container.encode(value)
         case let .string(value):
             try container.encode(value)
@@ -207,8 +216,10 @@ public struct RawTheme: Decodable, Identifiable, Hashable, Sendable {
     /// Composes the dynamic override scopes applied to this value.
     package var overrideHash: Int
 
-    private enum CodingKeys: String, CodingKey, CaseIterable {
+    private enum CodingKeys: String, CodingKey {
         case id, defaults, colors, fonts, units
+        // Reserved legacy keys. Bundled assets come exclusively from catalogues.
+        case assets, illustrations
     }
 
     public init(from decoder: any Decoder) throws {
@@ -220,9 +231,8 @@ public struct RawTheme: Decodable, Identifiable, Hashable, Sendable {
         units = try container.decode([String: RawUnit].self, forKey: .units)
 
         let rootContainer = try decoder.container(keyedBy: ThemeCodingKey.self)
-        let reservedKeys = Set(CodingKeys.allCases.map(\.rawValue))
         extensionPayloads = [:]
-        for key in rootContainer.allKeys where !reservedKeys.contains(key.stringValue) {
+        for key in rootContainer.allKeys where CodingKeys(rawValue: key.stringValue) == nil {
             extensionPayloads[key.stringValue] = ThemePayload(try rootContainer.decode(ThemeJSONValue.self, forKey: key))
         }
         contract = ThemeContract(colors: colors, fonts: fonts, units: units, extensions: extensionPayloads)
@@ -640,7 +650,7 @@ package struct ThemeContract: Sendable {
             "fonts": fonts.mapValues(metadata),
             "units": units.mapValues(metadata),
         ]
-        for (key, payload) in extensions where key != "assets" && key != "illustrations" {
+        for (key, payload) in extensions {
             guard case let .object(tokens) = payload.json else {
                 // Keep malformed families visible to validation.
                 families[key] = [:]
