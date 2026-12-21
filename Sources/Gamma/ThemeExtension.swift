@@ -142,7 +142,7 @@ nonisolated struct CustomFamily<Family: ThemeExtension>: Decodable, Sendable {
 
 nonisolated extension RawTheme {
     func family<F: ThemeExtension>(_ type: F.Type) throws -> CustomFamily<F>? {
-        try extensionPayloads[type.key]?.decoded(CustomFamily<F>.self)
+        try extensionPayloads[type.key]?.decoded(CustomFamily<F>.self, contract: contract)
     }
 
     func extensionValidationIssues<F: ThemeExtension>(

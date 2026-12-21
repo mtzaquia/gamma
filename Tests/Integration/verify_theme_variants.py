@@ -129,6 +129,16 @@ for variant in variants {
     let derived = try variant.applying(overrides, modes: modes)
     precondition(derived != variant)
 }
+let url = Bundle.module.url(forResource: "Base.theme", withExtension: "json")!
+let source = try String(contentsOf: url, encoding: .utf8)
+let broken = source.replacingOccurrences(of: #"["content/text"]"#, with: #"["missing/colour"]"#)
+do {
+    _ = try variants[0].decodeVariant(from: Data(broken.utf8), modes: [modes])
+    fatalError("Accepted an unknown gradient stop")
+} catch {
+    precondition(error.description.contains("brand/hero.modes.day.stops[0]"))
+    precondition(error.description.contains("missing/colour"))
+}
 print("Loaded all variants", spacing.rawValue)
 ''')
     inputs = [target / "Base.theme.json", themes / "Light.theme.json", themes / "Variants/Night.theme.json"]
@@ -148,6 +158,7 @@ print("Loaded all variants", spacing.rawValue)
 
     output = swift(package, "run", "Probe")
     assert "Loaded all variants spacing/default" in output, output
+    print("PASS: generated families reject downloaded references to missing colours", flush=True)
     wrong_family = target / "WrongFamily.swift"
     for call in [
         "gradient(.contentText)", "color(.typographyBody)", "font(.spacingDefault)",

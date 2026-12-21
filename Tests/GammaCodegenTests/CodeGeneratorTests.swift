@@ -411,6 +411,26 @@ struct CodeGeneratorTests {
         }
     }
 
+    @Test("Custom descriptions follow the shared theme metadata rules")
+    func customDescriptions() throws {
+        try withTemporaryDirectory { directory in
+            let input = directory.appendingPathComponent("Theme.theme.json")
+            var hero = token(group: "brand")
+            for description in [NSNull(), "Hero documentation", 42] as [Any] {
+                hero["description"] = description
+                try write(validThemeDocument(extensions: ["gradients": ["brand/hero": hero]]), to: input)
+                do {
+                    let output = try GammaCodeGenerator.generate(inputURL: input, template: .tokens)
+                    #expect(!(description is Int))
+                    if let text = description as? String { #expect(output.source.contains(text)) }
+                } catch {
+                    #expect(description is Int)
+                    #expect(error.localizedDescription.contains("gradients.brand/hero.description"))
+                }
+            }
+        }
+    }
+
     @Test("Generation rejects a malformed theme through the shared schema")
     func malformedThemeFailsGeneration() throws {
         try withTemporaryDirectory { directory in

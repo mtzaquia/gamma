@@ -77,7 +77,7 @@ var campaign = try JSONDecoder().decode(ThemeOverrides.self, from: data)
 
 ## Override an extension token
 
-Select the [custom family](theme-extensions.md) in the resolver. Typed replacements require an `Encodable` value. Gamma snapshots the values as JSON and checks them against the selected family when applying the batch.
+Select the [custom family](theme-extensions.md) in the resolver. Typed replacements require an `Encodable` value. Gamma snapshots the values as JSON and checks them against the selected family when applying the batch. If a stop decoded as a colour alias points to a missing token, Gamma rejects the whole batch.
 
 ```swift
 try campaign.set(Theme.Gradients.BrandAlias.brandHero, modes: [

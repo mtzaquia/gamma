@@ -54,6 +54,8 @@ CampaignCard().themeOverrides(campaign)
 
 The [override JSON format](docs/overrides.md) stays the same. Each replacement must cover every inherited mode. Invalid replacements reject the entire batch and leave the parent intact. Use `try parent.applying(campaign)` to handle rejection explicitly.
 
+The generator and runtime now share the same alias contract and custom token metadata rules. Custom descriptions accept a string, `null` or an omitted field. When decoding [custom mode values](docs/theme-extensions.md#validation-and-failures), Gamma checks every `Theme.Alias` against its family and group. Missing references reject downloads and overrides. Plain strings keep their existing behaviour.
+
 For [complete server themes](docs/tokens.md#server-provided-themes-and-fonts), use `active = try bundledTheme.decodeVariant(from: data)`. If validation throws `ThemeValidationError`, the current theme stays in place. Pass every resolver selection in `modes:`, with all custom families selected in each. For an already decoded theme, `try candidate.validate(against: bundledTheme)` checks one selection.
 
 Missing modes, token resolution failures and font registration failures now produce [warnings and fallbacks](docs/diagnostics.md) in both Debug and Release. Gamma bounds the history of recent checks and warnings. Explicit validation always runs.

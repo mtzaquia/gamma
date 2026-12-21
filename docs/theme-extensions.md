@@ -4,7 +4,7 @@ A family such as `gradients` gives a group of tokens the same Swift value type. 
 
 ## Define the JSON family
 
-A custom top-level key holds a dictionary keyed directly by token alias. There is no intermediate `values` object. Every token requires `name`, `group`, and a non-empty `modes` dictionary; `description` is optional.
+A custom top-level key holds a dictionary keyed directly by token alias. Every token requires `name`, `group` and a non-empty `modes` dictionary. You can omit `description`, set it to `null` or supply a string.
 
 ```json
 "gradients": {
@@ -120,7 +120,11 @@ night[Theme.Gradients.self] = "night"
 active = try reference.decodeVariant(from: data, modes: [day, night])
 ```
 
-A missing family, missing selection or malformed value rejects the entire download. Gamma checks whether the payload decodes as `Value`. Domain rules such as a minimum number of stops belong in your value’s decoder. An alias decodes as a string, so matching each stop to a real colour token requires an app check.
+A missing family, missing selection or malformed value rejects the entire download. The plugin and CLI check the shared metadata and alias sets. The app supplies the Swift type for each custom value, so Gamma checks its contents at runtime.
+
+In the gradient example, Gamma decodes every stop as `Theme.Alias<Theme.Colors>` and checks that the colour exists. A group-specific alias also has to match its group. A typo in the first night stop of `brand/hero` rejects the download even if you selected only the day mode. Look for `brand/hero.modes.night.stops[0]` in the error. The same check runs when applying an override.
+
+Use `String` for text that carries no token reference. Standalone alias decoding outside a theme still accepts a string. Domain rules such as a minimum number of stops belong in your value’s decoder.
 
 ## Runtime-only families
 

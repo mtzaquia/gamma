@@ -85,11 +85,9 @@ nonisolated extension RawTheme {
         validatesFontAvailability: Bool
     ) throws(ThemeValidationError) {
         guard !selections.isEmpty else { throw ThemeValidationError(["Provide at least one mode selection"]) }
-        let expected = reference.aliasContract
-        let actual = aliasContract
-        var errors = themeContractDifferences(expected: expected, actual: actual)
+        var errors = contract.differences(from: reference.contract)
         let selected = Set(selections.flatMap(\.families).map { $0.type.key })
-        for key in Set(actual.keys).subtracting(["colors", "fonts", "units"]).subtracting(selected).sorted() {
+        for key in contract.customFamilies where !selected.contains(key) {
             errors.append("Unselected family \(key)")
         }
         let issues = validationIssues(
@@ -97,18 +95,6 @@ nonisolated extension RawTheme {
         )
         errors += Array(Set(issues)).sortedForDiagnostics().map(\.description)
         if !errors.isEmpty { throw ThemeValidationError(errors) }
-    }
-
-    private var aliasContract: [String: Set<String>] {
-        var aliases = ["colors": Set(colors.keys), "fonts": Set(fonts.keys), "units": Set(units.keys)]
-        for (key, payload) in extensionPayloads where key != "assets" && key != "illustrations" {
-            guard case let .object(tokens) = payload.json else {
-                aliases[key] = []
-                continue
-            }
-            if !tokens.isEmpty { aliases[key] = Set(tokens.keys) }
-        }
-        return aliases
     }
 
     func validationIssues(

@@ -21,6 +21,7 @@
 //
 
 import Foundation
+import GammaSchema
 
 /// A typed alias that retains its family and any restriction to a token group.
 ///
@@ -79,7 +80,21 @@ public enum Theme {
 
         /// Decodes an alias from one JSON string containing its complete token key.
         public init(from decoder: any Decoder) throws {
-            rawValue = try decoder.singleValueContainer().decode(String.self)
+            let container = try decoder.singleValueContainer()
+            rawValue = try container.decode(String.self)
+            // Standalone aliases have no theme to check. Custom mode values
+            // decode with the owning theme's contract, including in overrides.
+            guard let contract = decoder.userInfo[ThemeContract.decoderKey] as? ThemeContract else { return }
+            guard let token = contract.families[Family.key]?[rawValue] else {
+                throw DecodingError.dataCorruptedError(
+                    in: container, debugDescription: "Unknown \(Family.key) alias \(rawValue.debugDescription)"
+                )
+            }
+            if let group = Scope.groupName, token.group != group {
+                throw DecodingError.dataCorruptedError(
+                    in: container, debugDescription: "\(Family.key).\(rawValue) must belong to group \(group)"
+                )
+            }
         }
 
         /// Encodes the alias as one JSON string containing its complete token key.

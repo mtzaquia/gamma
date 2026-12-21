@@ -220,6 +220,100 @@ struct ThemeExtensionTests {
         #expect(tokens?["brand/hero"]?.modes["light"]?.stops == ["updated"])
     }
 
+    @Test("Custom descriptions are optional strings in downloaded variants")
+    func customDescriptions() throws {
+        let reference = try decode(Self.themeJSON)
+        func variant(_ description: String) -> Data {
+            Data(Self.themeJSON.replacingOccurrences(
+                of: #""name": "Hero""#, with: #""name": "Hero", "description": \#(description)"#
+            ).utf8)
+        }
+        _ = try reference.decodeVariant(from: variant("null"), modes: [light])
+        _ = try reference.decodeVariant(from: variant(#""New copy""#), modes: [light])
+        do {
+            _ = try reference.decodeVariant(from: variant("42"), modes: [light])
+            Issue.record("Accepted a numeric description")
+        } catch {
+            #expect(error.description.contains("gradients.brand/hero.description"))
+        }
+    }
+
+    @Test("Nested aliases must exist in the requested family in every downloaded mode")
+    func nestedAliases() throws {
+        let reference = try decode(linkedTheme)
+        var modes = ThemeModes()
+        modes[LinkedGradients<Theme.Colors>.self] = "light"
+        _ = try reference.decodeVariant(from: Data(linkedTheme.utf8), modes: [modes])
+        for invalid in ["brand/typo", "typography/body"] {
+            let broken = linkedTheme.replacingOccurrences(
+                of: #""dark": { "stops": ["content/text"]"#,
+                with: #""dark": { "stops": ["\#(invalid)"]"#
+            )
+            do {
+                _ = try reference.decodeVariant(from: Data(broken.utf8), modes: [modes])
+                Issue.record("Accepted \(invalid) as a color")
+            } catch {
+                #expect(error.description.contains("brand/hero.modes.dark.stops[0]"))
+                #expect(error.description.contains(invalid))
+                #expect(error.description.contains("colors"))
+            }
+        }
+    }
+
+    @Test("Nested aliases preserve their group and can reference custom tokens")
+    func nestedGroups() throws {
+        let theme = try decode(linkedTheme)
+        var modes = ThemeModes()
+        modes[LinkedGradients<WrongColorGroup>.self] = "light"
+        #expect(throws: ThemeValidationError.self) { try theme.validate(against: theme, modes: modes) }
+
+        let custom = linkedTheme.replacingOccurrences(of: #""stops": ["content/text"]"#, with: #""stops": ["brand/hero"]"#)
+        modes = ThemeModes()
+        modes[LinkedGradients<Theme.TestGradients.BrandGroup>.self] = "light"
+        _ = try theme.decodeVariant(from: Data(custom.utf8), modes: [modes])
+        #expect(throws: ThemeValidationError.self) { try theme.validate(against: theme, modes: modes) }
+    }
+
+    @Test("A missing nested alias affects only the broken token on a direct read")
+    func nestedAliasIsolation() throws {
+        typealias Gradients = LinkedGradients<Theme.Colors>
+        let json = linkedTheme.replacingOccurrences(
+            of: #""brand/hero": {"#,
+            with: #""brand/extra":{"name":"Extra","group":"brand","modes":{"light":{"stops":["missing"]}}},"brand/hero": {"#
+        )
+        let theme = try decode(json)
+        var modes = ThemeModes()
+        modes[Gradients.self] = "light"
+        let proxy = ThemeProxy(theme: theme, modes: modes, colorScheme: .light)
+        #expect(proxy.resolve(Theme.Alias<Gradients>(rawValue: "brand/extra")) == nil)
+        #expect(proxy.resolve(Theme.Alias<Gradients>(rawValue: "brand/hero"))?.stops.first?.rawValue == "content/text")
+        #expect(throws: ThemeValidationError.self) { try theme.validate(against: theme, modes: modes) }
+        let standalone = try JSONDecoder().decode(Theme.Alias<Theme.Colors>.self, from: Data(#""missing""#.utf8))
+        #expect(standalone.rawValue == "missing")
+    }
+
+    @Test("Typed and decoded overrides validate references without changing the parent")
+    func overrideReferences() throws {
+        typealias Gradients = LinkedGradients<Theme.Colors>
+        let theme = try decode(linkedTheme)
+        var modes = ThemeModes()
+        modes[Gradients.self] = "light"
+        let alias = Theme.Alias<Gradients>(rawValue: "brand/hero")
+        let valid = Gradients.Value(stops: [.init(rawValue: "content/text")])
+        let invalid = Gradients.Value(stops: [.init(rawValue: "brand/typo")])
+        var changes = ThemeOverrides()
+        try changes.set(alias, modes: ["light": valid, "dark": valid])
+        let parent = try theme.applying(changes, modes: modes)
+        try changes.set(alias, modes: ["light": valid, "dark": invalid])
+        let data = Data(#"{"gradients":{"brand/hero":{"light":{"stops":["content/text"]},"dark":{"stops":["brand/typo"]}}}}"#.utf8)
+        let decoded = try JSONDecoder().decode(ThemeOverrides.self, from: data)
+        for patch in [changes, decoded] {
+            #expect(throws: ThemeValidationError.self) { try parent.applying(patch, modes: modes) }
+        }
+        let proxy = ThemeProxy(theme: parent, modes: modes, colorScheme: .light)
+        #expect(proxy.resolve(alias)?.stops == valid.stops)
+    }
+
     @Test("Extension overrides replace modes and invalidate cached token data")
     func extensionOverridesReplaceModes() throws {
         var theme = try decode(Self.themeJSON)
@@ -317,6 +411,12 @@ struct ThemeExtensionTests {
         try JSONDecoder().decode(RawTheme.self, from: Data(json.utf8))
     }
 
+    private var linkedTheme: String {
+        Self.themeJSON
+            .replacingOccurrences(of: #""color/start", "color/end""#, with: #""content/text""#)
+            .replacingOccurrences(of: #""color/end", "color/start""#, with: #""content/text""#)
+    }
+
     private static let themeJSON = """
     {
       "id": "extension-theme",
@@ -364,6 +464,19 @@ struct ThemeExtensionTests {
       }
     }
     """
+}
+
+nonisolated private enum LinkedGradients<Scope: ThemeAliasScope>: ThemeExtension {
+    static var key: String { "gradients" }
+
+    struct Value: Codable, Sendable {
+        let stops: [Theme.Alias<Scope>]
+    }
+}
+
+nonisolated private enum WrongColorGroup: ThemeTokenGroup {
+    typealias Family = Theme.Colors
+    static let name = "brand"
 }
 
 public extension Theme {

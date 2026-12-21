@@ -130,9 +130,7 @@ public enum GammaCodeGenerator {
 
 private extension GammaCodeGenerator {
     struct ThemeDocument: Decodable {
-        static let builtIns = ["colors", "fonts", "units"]
-        var families: [String: [TokenAccessorDeclaration]]
-        var customFamilies: [String] { Set(families.keys).subtracting(Self.builtIns).sorted() }
+        let contract: ThemeContract
         let assets: [String: Asset]
         let illustrations: [String: Asset]
 
@@ -142,48 +140,19 @@ private extension GammaCodeGenerator {
 
         init(from decoder: any Decoder) throws {
             let theme = try RawTheme(from: decoder)
-            families = [
-                "colors": theme.colors.map { .init(key: $0.key, group: $0.value.group, description: $0.value.description) },
-                "fonts": theme.fonts.map { .init(key: $0.key, group: $0.value.group, description: $0.value.description) },
-                "units": theme.units.map { .init(key: $0.key, group: $0.value.group, description: $0.value.description) },
-            ]
+            contract = theme.contract
+            let issues = contract.customFamilies.flatMap { theme.extensionStructureValidationIssues(forKey: $0) }
+            guard issues.isEmpty else {
+                throw DecodingError.dataCorrupted(.init(
+                    codingPath: decoder.codingPath,
+                    debugDescription: issues.map(\.description).joined(separator: "\n")
+                ))
+            }
 
             let container = try decoder.container(keyedBy: CodingKeys.self)
             assets = try container.decodeIfPresent([String: Asset].self, forKey: .assets) ?? [:]
             illustrations = try container.decodeIfPresent([String: Asset].self, forKey: .illustrations) ?? [:]
-
-            let rootContainer = try decoder.container(keyedBy: ThemeCodingKey.self)
-            for key in rootContainer.allKeys
-            where !Self.reservedKeys.contains(key.stringValue) {
-                let issues = theme.extensionStructureValidationIssues(forKey: key.stringValue)
-                guard issues.isEmpty else {
-                    throw DecodingError.dataCorrupted(.init(
-                        codingPath: decoder.codingPath,
-                        debugDescription: issues.map(\.description).joined(separator: "\n")
-                    ))
-                }
-                let tokens = try rootContainer.decode([String: ExtensionToken].self, forKey: key)
-                guard !tokens.isEmpty else { continue }
-                families[key.stringValue] = tokens.map {
-                    .init(key: $0.key, group: $0.value.group, description: $0.value.description)
-                }
-            }
         }
-
-        private static let reservedKeys = Set([
-            "id", "defaults", "colors", "fonts", "units", "assets", "illustrations",
-        ])
-    }
-
-    struct ExtensionToken: Decodable {
-        let group: String
-        let description: String?
-    }
-
-    struct TokenAccessorDeclaration {
-        let key: String
-        let group: String
-        let description: String?
     }
 
     struct Asset: Decodable {
@@ -212,11 +181,10 @@ private extension GammaCodeGenerator {
         guard documents.count > 1, let reference = documents.first else { return }
         // A validated key already contains its exact group. Empty custom families
         // produce no declarations, so comparing keys per family covers the whole API.
-        let expected = reference.document.families.mapValues { Set($0.map(\.key)) }
+        let expected = reference.document.contract
         var diagnostics: [String] = []
         for candidate in documents.dropFirst() {
-            let actual = candidate.document.families.mapValues { Set($0.map(\.key)) }
-            let differences = themeContractDifferences(expected: expected, actual: actual)
+            let differences = candidate.document.contract.differences(from: expected)
             guard !differences.isEmpty else { continue }
             diagnostics.append("\(candidate.url.path) differs from \(reference.url.path):")
             diagnostics.append(contentsOf: differences.map { "  - \($0)" })
@@ -295,9 +263,9 @@ private extension GammaCodeGenerator {
         _ documents: [(url: URL, document: ThemeDocument)],
         bundleRoots: [URL]
     ) throws -> String {
-        let document = documents[0].document
+        let contract = documents[0].document.contract
         try validateThemeResourceCollisions(documents.map(\.url))
-        let custom = document.customFamilies
+        let custom = contract.customFamilies
         try validateThemeTypeCollisions(extensionFamilies: custom)
 
         var writer = SourceWriter()
@@ -324,11 +292,11 @@ private extension GammaCodeGenerator {
                 )
             }
         }
-        for family in ThemeDocument.builtIns + custom {
+        for family in ThemeContract.builtIns + custom {
             let familyType = try extensionFamilyName(family)
-            let tokens = document.families[family, default: []]
+            let tokens = contract.families[family, default: [:]]
             try validateAliasGroups(family: family, tokens: tokens)
-            if !ThemeDocument.builtIns.contains(family) {
+            if !ThemeContract.builtIns.contains(family) {
                 writer.blankLine()
                 writer.line("// MARK: - Theme.\(familyType)")
                 writer.blankLine()
@@ -350,10 +318,10 @@ private extension GammaCodeGenerator {
 
     static func renderAliasGroups(
         familyType: String,
-        tokens: [TokenAccessorDeclaration],
+        tokens: [String: ThemeContract.Metadata],
         writer: inout SourceWriter
     ) throws {
-        let groups = Dictionary(grouping: tokens, by: \.group)
+        let groups = Dictionary(grouping: tokens, by: \.value.group)
         writer.blankLine()
         writer.line("// MARK: - Theme.\(familyType) aliases")
         writer.blankLine()
@@ -361,8 +329,8 @@ private extension GammaCodeGenerator {
             "public extension Theme.Alias where Scope == Theme.\(familyType)"
         ) { writer in
             for token in tokens.sorted(by: { $0.key < $1.key }) {
-                writer.docComment(description: token.description, key: token.key)
-                if !token.group.isEmpty {
+                writer.docComment(description: token.value.description, key: token.key)
+                if !token.value.group.isEmpty {
                     writer.line("@_disfavoredOverload")
                 }
                 writer.line(
@@ -394,7 +362,7 @@ private extension GammaCodeGenerator {
                 "public extension Theme.Alias where Scope == Theme.\(familyType).\(markerType)"
             ) { writer in
                 for token in groups[group, default: []].sorted(by: { $0.key < $1.key }) {
-                    writer.docComment(description: token.description, key: token.key)
+                    writer.docComment(description: token.value.description, key: token.key)
                     writer.line(
                         "nonisolated static var \(try tokenAccessor(token.key)): Self { "
                             + "Self(rawValue: \(swiftStringLiteral(token.key))) }"
@@ -423,9 +391,9 @@ private extension GammaCodeGenerator {
 
     static func validateAliasGroups(
         family: String,
-        tokens: [TokenAccessorDeclaration]
+        tokens: [String: ThemeContract.Metadata]
     ) throws {
-        let groups = Dictionary(grouping: tokens, by: \.group)
+        let groups = Dictionary(grouping: tokens, by: \.value.group)
         try validateCollisions(
             scope: "alias groups in family \(family.debugDescription)",
             sources: groups.keys.filter { !$0.isEmpty },
@@ -433,7 +401,7 @@ private extension GammaCodeGenerator {
         )
         try validateCollisions(
             scope: "aliases in family \(family.debugDescription)",
-            sources: tokens.map(\.key),
+            sources: Array(tokens.keys),
             transform: tokenAccessor
         )
     }

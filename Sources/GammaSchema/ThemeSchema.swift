@@ -43,7 +43,15 @@ package func themeDecodingDescription(_ error: any Error) -> String {
 }
 
 private func codingPath(_ codingPath: [any CodingKey]) -> String {
-    let path = codingPath.map(\.stringValue).joined(separator: ".")
+    var path = ""
+    for key in codingPath {
+        if let index = key.intValue {
+            path += "[\(index)]"
+        } else {
+            if !path.isEmpty { path += "." }
+            path += key.stringValue
+        }
+    }
     return path.isEmpty ? "<root>" : path
 }
 
@@ -159,12 +167,14 @@ package struct ThemePayload: Sendable {
     // generator reads the JSON metadata on every host.
     private let views = OSAllocatedUnfairLock(initialState: [ObjectIdentifier: any Sendable]())
 
-    package func decoded<T: Decodable & Sendable>(_ type: T.Type) throws -> T {
+    package func decoded<T: Decodable & Sendable>(_ type: T.Type, contract: ThemeContract) throws -> T {
         let key = ObjectIdentifier(type)
         if let value = views.withLock({ $0[key] as? T }) { return value }
 
         // Decode outside the lock. A concurrent first read can race to publish.
-        let value = try JSONDecoder().decode(type, from: JSONEncoder().encode(json))
+        let decoder = JSONDecoder()
+        decoder.userInfo[ThemeContract.decoderKey] = contract
+        let value = try decoder.decode(type, from: JSONEncoder().encode(json))
         return views.withLock { values in
             if let stored = values[key] as? T { return stored }
             values[key] = value
@@ -184,6 +194,10 @@ public struct RawTheme: Decodable, Identifiable, Hashable, Sendable {
     package var fonts: [String: RawFont]
     package var units: [String: RawUnit]
     package var extensionPayloads: [String: ThemePayload]
+
+    // Overrides only replace mode values. The aliases and metadata stay valid
+    // for every descendant, including the typed views cached by ThemePayload.
+    package let contract: ThemeContract
 
     /// Distinguishes separately decoded payloads even when their logical IDs match.
     package let instanceID: UUID
@@ -208,6 +222,7 @@ public struct RawTheme: Decodable, Identifiable, Hashable, Sendable {
         for key in rootContainer.allKeys where !reservedKeys.contains(key.stringValue) {
             extensionPayloads[key.stringValue] = ThemePayload(try rootContainer.decode(ThemeJSONValue.self, forKey: key))
         }
+        contract = ThemeContract(colors: colors, fonts: fonts, units: units, extensions: extensionPayloads)
         instanceID = UUID()
         overrideHash = 0
 
@@ -238,6 +253,7 @@ public struct RawTheme: Decodable, Identifiable, Hashable, Sendable {
         self.fonts = fonts
         self.units = units
         self.extensionPayloads = extensionPayloads
+        contract = ThemeContract(colors: colors, fonts: fonts, units: units, extensions: extensionPayloads)
         self.instanceID = instanceID
         self.overrideHash = overrideHash
     }
@@ -496,12 +512,11 @@ package extension RawTheme {
                 issues.append(.init(path: path, message: "expected a token object"))
                 continue
             }
-            func field(_ name: String) -> String? {
-                guard case let .string(value)? = token[name] else { return nil }
-                return value
+            if let description = token["description"], description != .null, description.string == nil {
+                issues.append(.init(path: "\(path).description", message: "expected a string"))
             }
             validateTokenMetadata(
-                token: alias, name: field("name"), group: field("group"),
+                token: alias, name: token["name"]?.string, group: token["group"]?.string,
                 kind: key, issues: &issues
             )
             guard case let .object(modes)? = token["modes"] else {
@@ -579,21 +594,67 @@ package func themeHexDigits(_ value: String, count: Int) -> String? {
     return digits
 }
 
-/// Compares raw aliases before Swift name normalization, shared by builds and downloads.
-package func themeContractDifferences(
-    expected: [String: Set<String>], actual: [String: Set<String>]
-) -> [String] {
-    var differences: [String] = []
-    for family in Set(expected.keys).union(actual.keys).sorted() {
-        let required = expected[family, default: []]
-        let provided = actual[family, default: []]
-        for (kind, keys) in [
-            ("missing", required.subtracting(provided)),
-            ("extra", provided.subtracting(required)),
-        ] where !keys.isEmpty {
-            let aliases = keys.sorted().map(\.debugDescription).joined(separator: ", ")
-            differences.append("\(kind) \(family.debugDescription) aliases: \(aliases)")
-        }
+private extension ThemeJSONValue {
+    var string: String? {
+        guard case let .string(value) = self else { return nil }
+        return value
     }
-    return differences
+}
+
+/// The aliases compiled into Swift and required of downloaded variants.
+/// Descriptions are for documentation. Validated keys already encode their group.
+package struct ThemeContract: Sendable {
+    package static let builtIns = ["colors", "fonts", "units"]
+    package static let decoderKey = CodingUserInfoKey(rawValue: "Gamma.themeContract")!
+
+    package struct Metadata: Sendable {
+        package let group: String
+        package let description: String?
+    }
+
+    package let families: [String: [String: Metadata]]
+    package var customFamilies: [String] { Set(families.keys).subtracting(Self.builtIns).sorted() }
+
+    fileprivate init(
+        colors: [String: RawColor], fonts: [String: RawFont], units: [String: RawUnit],
+        extensions: [String: ThemePayload]
+    ) {
+        func metadata<T>(_ token: RawToken<T>) -> Metadata {
+            Metadata(group: token.group, description: token.description)
+        }
+        var families = [
+            "colors": colors.mapValues(metadata),
+            "fonts": fonts.mapValues(metadata),
+            "units": units.mapValues(metadata),
+        ]
+        for (key, payload) in extensions where key != "assets" && key != "illustrations" {
+            guard case let .object(tokens) = payload.json else {
+                // Keep malformed families visible to validation.
+                families[key] = [:]
+                continue
+            }
+            guard !tokens.isEmpty || key.isEmpty else { continue }
+            families[key] = tokens.mapValues { token in
+                guard case let .object(fields) = token else { return Metadata(group: "", description: nil) }
+                return Metadata(group: fields["group"]?.string ?? "", description: fields["description"]?.string)
+            }
+        }
+        self.families = families
+    }
+
+    package func differences(from reference: Self) -> [String] {
+        var differences: [String] = []
+        for family in Set(reference.families.keys).union(families.keys).sorted() {
+            let required = reference.families[family, default: [:]].keys
+            let provided = families[family, default: [:]].keys
+            for (kind, keys) in [
+                ("missing", required.filter { !provided.contains($0) }),
+                ("extra", provided.filter { !required.contains($0) }),
+            ] where !keys.isEmpty {
+                let aliases = keys.sorted().map(\.debugDescription).joined(separator: ", ")
+                differences.append("\(kind) \(family.debugDescription) aliases: \(aliases)")
+            }
+        }
+        return differences
+    }
 }
