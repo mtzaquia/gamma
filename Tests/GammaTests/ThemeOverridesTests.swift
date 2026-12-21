@@ -27,7 +27,7 @@ import Testing
 @Suite("Raw theme overrides")
 struct ThemeOverridesTests {
     private func base() throws -> RawTheme {
-        try ThemeResource(fileName: "Modifier.theme.json").load(from: .module)
+        try ThemeResource(fileName: "Modifier.theme.json", bundle: .module).load()
     }
 
     private func spacing(_ value: CGFloat) throws -> ThemeOverrides {

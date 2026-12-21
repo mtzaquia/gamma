@@ -36,7 +36,7 @@ struct ThemeRenderingIsolationTests {
     @Test("Theme snapshot validation and token resolution work on a background thread")
     @MainActor
     func resolvesInstalledThemeOffMain() async throws {
-        let theme = try ThemeResource(fileName: "Modifier.theme.json").load(from: .module)
+        let theme = try ThemeResource(fileName: "Modifier.theme.json", bundle: .module).load()
         let modeResolver = DefaultThemeModeResolver()
 
         let color = await Task.detached {

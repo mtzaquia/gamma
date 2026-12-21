@@ -95,7 +95,7 @@ var modes = ThemeModes()
 modes[Theme.Gradients.self] = "day"
 modes[Theme.Motion.self] = "normal"
 let themes: [ThemeResource] = [.base, .light, .night]
-let variants = try themes.map { try $0.load(from: .module) }
+let variants = try themes.map { try $0.load() }
 precondition(variants.map { $0.id } == ["base", "light", "night"])
 let spacing: Theme.Units.SpacingAlias = .spacingDefault
 var overrides = try changes()

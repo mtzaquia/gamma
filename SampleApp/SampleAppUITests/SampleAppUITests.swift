@@ -95,16 +95,21 @@ nonisolated final class SampleAppUITests: XCTestCase {
         XCTAssertTrue(element(A11y.overridesBase).exists)
         XCTAssertTrue(element(A11y.overridesInactive).exists)
         let status = element(A11y.overridesStatus)
-        XCTAssertTrue(waitForLabelContaining("inactive", on: status))
+        XCTAssertTrue(waitForLabelContaining("Scoped override inactive", on: status))
 
+        // SwiftUI exposes the label and switch as one row. Tap the trailing control.
         let toggle = app.switches[A11y.overridesToggle]
+            .coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -24, dy: 0))
         toggle.tap()
 
-        XCTAssertTrue(waitForLabelContaining("active", on: status))
+        XCTAssertTrue(waitForLabelContaining("Scoped override active", on: status))
+        XCTAssertTrue(element(A11y.overridesActive).exists)
         XCTAssertTrue(element(A11y.overridesBase).exists, "The base preview changed scope")
 
         toggle.tap()
-        XCTAssertTrue(waitForLabelContaining("inactive", on: status))
+        XCTAssertTrue(waitForLabelContaining("Scoped override inactive", on: status))
+        XCTAssertTrue(element(A11y.overridesInactive).exists)
     }
 
     @MainActor

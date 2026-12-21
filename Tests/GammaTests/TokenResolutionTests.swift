@@ -34,7 +34,7 @@ nonisolated private enum WrongGroup<F: ThemeTokenFamily>: ThemeTokenGroup {
 @Suite("Token resolution")
 struct TokenResolutionTests {
     private func theme() throws -> RawTheme {
-        try ThemeResource(fileName: "Modifier.theme.json").load(from: .module)
+        try ThemeResource(fileName: "Modifier.theme.json", bundle: .module).load()
     }
 
     private func proxy(_ theme: RawTheme) -> ThemeProxy {

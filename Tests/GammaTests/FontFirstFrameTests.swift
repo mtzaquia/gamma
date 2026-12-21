@@ -75,7 +75,7 @@ struct FontFirstFrameTests {
     func firstFrame() async throws {
         let url = try #require(Bundle.module.url(forResource: "NotoSans-Regular", withExtension: "ttf", subdirectory: "Fonts"))
         try #require(UIFont(name: "NotoSans-Regular", size: 16) == nil)
-        let event = try ThemeResource(fileName: "Event.theme.json").load(from: .module)
+        let event = try ThemeResource(fileName: "Event.theme.json", bundle: .module).load()
         var frames: [Frame] = []
         let root = Surface { frames.append($0) }
             .theme(event, fontURLs: [url])

@@ -44,6 +44,10 @@ let package = Package(
 import Artwork
 import Gamma
 
+nonisolated func packagedTheme() throws -> RawTheme { try ThemeResource.base.load() }
+let loaded = try await Task.detached { try packagedTheme() }.value
+let installed = try ThemeResource.base.load()
+precondition(loaded.id == "modifier-resource" && loaded == installed)
 nonisolated func badge(_ icon: LocalIcon) -> NSImage { NSImage(resource: icon.resource) }
 nonisolated func avatar(_ icon: RemoteIcon) -> URL { icon.url }
 let url = URL(string: "https://example.com/avatar.png")!
@@ -62,7 +66,7 @@ print("Loaded artwork")
     output = package / "Assets.swift"
     swift(gamma, "run", "gamma-codegen", "--input", catalogue, "--template", "assets", "--output-file", output)
     assert generated.read_bytes() == output.read_bytes()
-    print("PASS: plugin and CLI agree and a separate client loads both packaged images", flush=True)
+    print("PASS: plugin and CLI agree and a separate client loads the packaged theme and both images", flush=True)
 
     valid = main.read_text()
     for call in ["badge(RemoteIcon(url: url))", "avatar(LocalIcon.iconsThemeSpark)",

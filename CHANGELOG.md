@@ -69,6 +69,12 @@ Gamma 3 removes `GammaGeneratePlugin` and the `swift package generate-gamma` com
 
 Pass all variants together for contract validation. Generated `ThemeResource.fileName` values now include the bundle-relative path for copied folders. Regenerate checked-in references for nested resources.
 
+## Bundled themes
+
+Regenerate checked-in theme declarations so each resource captures its owning bundle. Replace `.theme(.app, bundle: .module)` with `.theme(.app)` and `try ThemeResource.app.load(from: .module)` with `try ThemeResource.app.load()`. For a custom bundle, pass it once to `ThemeResource(fileName:bundle:)` and retain that value.
+
+Loading can run off the main actor. Explicit loads and SwiftUI installations share the first successful decode of the same resource. Construct a new resource to request a fresh decode. Downloaded themes still use `decodeVariant(from:)`.
+
 ## Asset references
 
 Regenerate asset files for Gamma 3. Replace `Theme.IconAlias` with `LocalIcon` and `Theme.AssetAlias<IllustrationAsset>` with `LocalIllustration`. For custom categories, replace `Theme.AssetAlias<Kind>` with `LocalAsset<Kind>`. Use `Image(asset.resource)` in place of `Image(asset.rawValue, bundle: asset.bundle)`. Catalogue namespaces now contribute to the generated member name.

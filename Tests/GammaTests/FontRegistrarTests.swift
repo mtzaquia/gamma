@@ -131,8 +131,8 @@ struct FontRegistrarTests {
 
     @Test("Both native and named faces use the same event document")
     func sharedJSON() throws {
-        let event = try ThemeResource(fileName: "Event.theme.json").load(from: .module)
-        let reference = try ThemeResource(fileName: "Modifier.theme.json").load(from: .module)
+        let event = try ThemeResource(fileName: "Event.theme.json", bundle: .module).load()
+        let reference = try ThemeResource(fileName: "Modifier.theme.json", bundle: .module).load()
         try event.validate(against: reference, modes: ThemeModes(fonts: .init(primary: "native")))
         try event.validate(against: reference, validatesFontAvailability: false)
     }

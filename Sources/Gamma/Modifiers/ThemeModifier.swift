@@ -28,24 +28,22 @@ public extension View {
     ///
     /// The first load decodes the resource synchronously. Subsequent installations
     /// reuse its identity. An unreadable resource triggers a precondition failure.
-    /// Use ``ThemeResource/load(from:)`` when the app needs to handle loading errors.
+    /// Use ``ThemeResource/load()`` when the app needs to handle loading errors.
     ///
     /// - Parameters:
     ///   - resource: The generated theme resource.
-    ///   - bundle: The bundle containing the resource.
     ///   - modeResolver: Selects token modes for each reader's environment.
     ///   - fontURLs: Local font files to keep in place for the lifetime of the process.
     func theme<Resolver: ThemeModeResolving>(
         _ resource: ThemeResource,
-        bundle: Bundle = .main,
         modeResolver: Resolver = DefaultThemeModeResolver(),
         fontURLs: [URL] = []
     ) -> some View {
-        theme(
-            ThemeResourceCache.load(resource, from: bundle),
-            modeResolver: modeResolver,
-            fontURLs: fontURLs
-        )
+        do {
+            return theme(try resource.load(), modeResolver: modeResolver, fontURLs: fontURLs)
+        } catch {
+            preconditionFailure("Gamma could not install theme: \(error.localizedDescription)")
+        }
     }
 
     /// Installs a decoded theme immediately, including its default text styles.

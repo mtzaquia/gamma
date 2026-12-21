@@ -29,36 +29,33 @@ import UIKit
 #endif
 @testable import Gamma
 
-@Suite("Theme resource modifier", .serialized)
+private extension ThemeResource {
+    nonisolated static let modifier = Self(fileName: "Modifier.theme.json", bundle: .module)
+    nonisolated static let alternate = Self(fileName: "Alternate.theme.json", bundle: .module)
+}
+
+@Suite("Theme resource modifier")
 struct ThemeResourceModifierTests {
-    @Test("Synchronous cache hits retain the single decoded identity")
+    @Test("Resource copies share a decode while fresh handles have independent caches")
     func cacheRetainsIdentity() throws {
-        ThemeResourceCache.removeAll()
-        let resource = ThemeResource(fileName: "Modifier.theme.json")
-        let first = ThemeResourceCache.load(resource, from: .module)
-        let second = ThemeResourceCache.load(resource, from: .module)
-
-        #expect(first == second)
-        #expect(ThemeResourceCache.count() == 1)
-        // Each uncached decode has a distinct identity, even for the same JSON.
-        #expect(try resource.load(from: .module) != first)
-
-        ThemeResourceCache.removeAll()
-        #expect(ThemeResourceCache.count() == 0)
-        #expect(ThemeResourceCache.load(resource, from: .module) != first)
+        let resource = ThemeResource(fileName: "Modifier.theme.json", bundle: .module)
+        let copy = resource
+        let first = try resource.load()
+        #expect(try copy.load() == first)
+        #expect(try resource.load() == first)
+        #expect(resource == ThemeResource.modifier)
+        #expect(try ThemeResource.modifier.load() != first)
     }
 
-    @Test("Concurrent cache misses all receive one decoded identity")
+    @Test("Concurrent first loads share one decoded identity off the main actor")
     func concurrentCacheAccess() async throws {
-        ThemeResourceCache.removeAll()
-        let resource = ThemeResource(fileName: "Modifier.theme.json")
-        let bundle = Bundle.module
-        let themes = await withTaskGroup(of: RawTheme.self, returning: [RawTheme].self) { group in
+        let resource = ThemeResource(fileName: "Modifier.theme.json", bundle: .module)
+        let themes = try await withThrowingTaskGroup(of: RawTheme.self) { group in
             for _ in 0..<64 {
-                group.addTask { ThemeResourceCache.load(resource, from: bundle) }
+                group.addTask { try resource.load() }
             }
             var results: [RawTheme] = []
-            for await theme in group {
+            for try await theme in group {
                 results.append(theme)
             }
             return results
@@ -67,12 +64,11 @@ struct ThemeResourceModifierTests {
         let first = try #require(themes.first)
         #expect(themes.count == 64)
         #expect(themes.allSatisfy { $0 == first })
-        #expect(ThemeResourceCache.count() == 1)
+        #expect(try resource.load() == first)
     }
 
-    @Test("Cache keys separate bundles and normalize their URLs")
-    func cacheKeysIncludeBundle() throws {
-        ThemeResourceCache.removeAll()
+    @Test("The bundle participates in equality and a failed decode can be retried")
+    func bundleOwnership() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -80,58 +76,66 @@ struct ThemeResourceModifierTests {
         try FileManager.default.copyItem(at: Bundle.module.bundleURL, to: copiedURL)
         let copiedBundle = try #require(Bundle(url: copiedURL))
         let equivalentBundle = try #require(Bundle(url: directory.appendingPathComponent("./Copy.bundle")))
-        let resource = ThemeResource(fileName: "Modifier.theme.json")
-        let original = ThemeResourceCache.load(resource, from: .module)
-        let copy = ThemeResourceCache.load(resource, from: copiedBundle)
+        let resource = ThemeResource(fileName: "Modifier.theme.json", bundle: copiedBundle)
+        let equivalent = ThemeResource(fileName: resource.fileName, bundle: equivalentBundle)
+        #expect(resource == equivalent)
+        #expect(Set([resource, equivalent, .modifier]).count == 2)
 
-        #expect(original != copy)
-        #expect(ThemeResourceCache.load(resource, from: equivalentBundle) == copy)
-        #expect(ThemeResourceCache.count() == 2)
+        let file = try #require(copiedBundle.url(forResource: resource.fileName, withExtension: nil))
+        let valid = try Data(contentsOf: file)
+        try Data("invalid".utf8).write(to: file)
+        #expect(throws: ThemeResourceError.self) { try resource.load() }
+        try valid.write(to: file)
+        let first = try resource.load()
+        #expect(first.id == "modifier-resource")
+        #expect(try resource.load() == first)
+        #expect(try ThemeResource.modifier.load() != first)
+    }
+
+    @Test("A missing bundled file produces a recoverable error")
+    func missingResource() {
+        let resource = ThemeResource(fileName: "Missing.theme.json", bundle: .module)
+        #expect(throws: ThemeResourceError.self) { try resource.load() }
     }
 
 #if canImport(UIKit)
     @Test("A bundled resource resolves real tokens on its first render without awaiting a task")
     func bundledResourceModifier() throws {
-        ThemeResourceCache.removeAll()
-        let resource = ThemeResource(fileName: "Modifier.theme.json")
+        let resource = ThemeResource(fileName: "Modifier.theme.json", bundle: .module)
         var observations: [ResourceObservation] = []
         let view = ResourceUnitProbe { observations.append($0) }
-            .theme(resource, bundle: .module)
-        #expect(ThemeResourceCache.count() == 1)
+            .theme(resource)
 
         let window = makeWindow(view)
         defer { window.isHidden = true }
         let first = try #require(observations.first)
         #expect(first.unit == 12)
         #expect(first.colorAlpha == 1)
-        #expect(first.theme == ThemeResourceCache.load(resource, from: .module))
+        #expect(try first.theme == resource.load())
         #expect(!first.fontsPending)
     }
 
     @Test("Separate installations share a cached RawTheme identity")
     func installationsShareIdentity() throws {
-        ThemeResourceCache.removeAll()
-        let resource = ThemeResource(fileName: "Modifier.theme.json")
+        let resource = ThemeResource(fileName: "Modifier.theme.json", bundle: .module)
         var observations: [ResourceObservation] = []
         let window = makeWindow(VStack {
-            ResourceUnitProbe { observations.append($0) }.theme(resource, bundle: .module)
-            ResourceUnitProbe { observations.append($0) }.theme(resource, bundle: .module)
+            ResourceUnitProbe { observations.append($0) }.theme(resource)
+            ResourceUnitProbe { observations.append($0) }.theme(resource)
         })
         defer { window.isHidden = true }
         #expect(Set(observations.map(\.identity)).count == 2)
         let first = try #require(observations.first)
         #expect(observations.allSatisfy { $0.theme == first.theme && $0.unit == 12 })
-        #expect(ThemeResourceCache.count() == 1)
     }
 
     @Test("Nested resources install their own complete policy on the first render")
     func nestedResourceInstallsPolicyImmediately() throws {
-        ThemeResourceCache.removeAll()
-        let inherited = try ThemeResource(fileName: "Modifier.theme.json").load(from: .module)
+        let inherited = try ThemeResource(fileName: "Modifier.theme.json", bundle: .module).load()
         var observations: [ResourceObservation] = []
         let view = ResourceUnitProbe { observations.append($0) }
             .theme(
-                ThemeResource(fileName: "Alternate.theme.json"), bundle: .module,
+                .alternate,
                 modeResolver: ResourceModeResolver(alternate: true)
             )
             .environment(\.theme, inherited)
@@ -148,7 +152,7 @@ struct ThemeResourceModifierTests {
 
     @Test("A scoped override follows same-ID event changes and rejects a bad batch without tearing down state")
     func remoteEventScope() throws {
-        let baseline = try ThemeResource(fileName: "Modifier.theme.json").load(from: .module)
+        let baseline = try ThemeResource(fileName: "Modifier.theme.json", bundle: .module).load()
         let url = try #require(Bundle.module.url(forResource: "Modifier.theme", withExtension: "json"))
         let source = try String(contentsOf: url, encoding: .utf8)
         let replacement = source.replacingOccurrences(of: #""default": 12"#, with: #""default": 42"#)
@@ -199,7 +203,6 @@ struct ThemeResourceModifierTests {
 
     @Test("Resource and policy replacements activate in the same update and preserve state")
     func resourceReplacementInstallsPolicyImmediately() throws {
-        ThemeResourceCache.removeAll()
         let model = ResourceSelection()
         var observations: [ResourceObservation] = []
         let controller = UIHostingController(rootView: ResourceSwitchingView(model: model) { observations.append($0) })
@@ -226,7 +229,7 @@ struct ThemeResourceModifierTests {
         window.layoutIfNeeded()
         #expect(observations.count > replacementCount)
         #expect(observations.dropFirst(replacementCount).allSatisfy { $0.unit == 48 })
-        #expect(ThemeResourceCache.count() == 2)
+        #expect(try observations.last?.theme == ThemeResource.alternate.load())
     }
 
     @Test("Bundled font registration refreshes once and preserves theme and descendant state")
@@ -270,7 +273,7 @@ struct ThemeResourceModifierTests {
         func root(other: Bool) -> some View {
             ResourceUnitProbe { observations.append($0) }
                 .theme(
-                    ThemeResource(fileName: "Alternate.theme.json"), bundle: .module,
+                    .alternate,
                     modeResolver: ResourceModeResolver(alternate: true, otherUnitMode: other)
                 )
         }
@@ -391,8 +394,7 @@ private struct ResourceSwitchingView: View {
     var body: some View {
         ResourceUnitProbe(renderPass: model.renderPass, onResolve: onResolve)
             .theme(
-                ThemeResource(fileName: model.alternate ? "Alternate.theme.json" : "Modifier.theme.json"),
-                bundle: .module,
+                model.alternate ? ThemeResource.alternate : .modifier,
                 modeResolver: ResourceModeResolver(alternate: model.alternate, otherUnitMode: model.otherUnitMode),
                 fontURLs: fontURLs
             )

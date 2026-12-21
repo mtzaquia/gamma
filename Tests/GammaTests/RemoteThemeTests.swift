@@ -33,7 +33,7 @@ struct RemoteThemeTests {
     init() throws {
         let url = try #require(Bundle.module.url(forResource: "Modifier.theme", withExtension: "json"))
         source = try String(contentsOf: url, encoding: .utf8)
-        reference = try ThemeResource(fileName: "Modifier.theme.json").load(from: .module)
+        reference = try ThemeResource(fileName: "Modifier.theme.json", bundle: .module).load()
     }
 
     @Test("Invalid refreshes preserve the last accepted payload and report useful paths")

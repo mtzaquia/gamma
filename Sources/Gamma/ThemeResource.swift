@@ -24,26 +24,51 @@ import GammaSchema
 import Foundation
 import os
 
-/// A generated reference to a bundled `*.theme.json` file.
+/// A bundled theme and the target that owns it.
 ///
-/// When installed with a view's `theme` modifier, the theme is available
-/// immediately: Gamma decodes it synchronously once per resource and bundle,
-/// then reuses the cached value. Supplied fonts register asynchronously and
-/// refresh text in place. Resource changes activate on the same view update.
-public struct ThemeResource: Hashable, Sendable {
-    /// The bundle-relative resource path, including `.theme.json`.
+/// Generated resources are static values. Copies share the first successful
+/// decode, including across concurrent loads and SwiftUI installations.
+nonisolated public struct ThemeResource: Hashable, Sendable {
+    /// The bundle-relative resource path, including the .theme.json suffix.
     public let fileName: String
+    private let bundle: Bundle
+    private let cached = OSAllocatedUnfairLock<RawTheme?>(initialState: nil)
 
-    public init(fileName: String) {
+    /// Creates a resource with its own cache. Retain it across view updates
+    /// when constructing a resource manually.
+    ///
+    /// - Parameters:
+    ///   - fileName: The path relative to the bundle's resources directory.
+    ///   - bundle: The bundle containing the theme.
+    public init(fileName: String, bundle: Bundle = .main) {
         self.fileName = fileName
+        self.bundle = bundle
     }
 
-    /// Loads and validates this theme from a bundle.
-    public func load(from bundle: Bundle = .main) throws -> RawTheme {
-        try Self.load(fileName: fileName, from: bundle)
+    /// Synchronously loads the theme on the calling thread, or returns the cached value.
+    ///
+    /// - Throws: ``ThemeResourceError`` if the file is missing or invalid.
+    ///   Failed loads leave the resource available for another attempt.
+    public func load() throws -> RawTheme {
+        try cached.withLock { value in
+            if let value { return value }
+            let theme = try decode()
+            value = theme
+            return theme
+        }
     }
 
-    nonisolated static func load(fileName: String, from bundle: Bundle) throws -> RawTheme {
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.fileName == rhs.fileName
+            && lhs.bundle.bundleURL.standardizedFileURL == rhs.bundle.bundleURL.standardizedFileURL
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(fileName)
+        hasher.combine(bundle.bundleURL.standardizedFileURL)
+    }
+
+    private func decode() throws -> RawTheme {
         let parts = fileName.split(separator: "/")
         let name = parts.last.map(String.init)
         let directory = parts.dropLast().joined(separator: "/")
@@ -62,7 +87,7 @@ public struct ThemeResource: Hashable, Sendable {
 }
 
 /// Errors produced while loading a generated theme resource.
-public enum ThemeResourceError: Error, LocalizedError {
+nonisolated public enum ThemeResourceError: Error, LocalizedError {
     case notFound(fileName: String, bundle: URL)
     case invalidTheme(fileName: String, underlying: any Error)
 
@@ -72,48 +97,6 @@ public enum ThemeResourceError: Error, LocalizedError {
             "Theme resource \(fileName.debugDescription) was not found in bundle at \(bundle.path)."
         case let .invalidTheme(fileName, underlying):
             "Theme resource \(fileName.debugDescription) is invalid: \(themeDecodingDescription(underlying))"
-        }
-    }
-}
-
-nonisolated struct ThemeResourceCacheKey: Hashable, Sendable {
-    let fileName: String
-    let bundleURL: URL
-}
-
-nonisolated enum ThemeResourceCache {
-    private static let themes = OSAllocatedUnfairLock(initialState: [ThemeResourceCacheKey: RawTheme]())
-
-    static func count() -> Int {
-        themes.withLock { $0.count }
-    }
-
-    static func removeAll() {
-        themes.withLock { $0.removeAll() }
-    }
-
-    static func load(_ resource: ThemeResource, from bundle: Bundle) -> RawTheme {
-        let key = ThemeResourceCacheKey(
-            fileName: resource.fileName,
-            bundleURL: bundle.bundleURL.standardizedFileURL
-        )
-        // Keep the miss, decode, and insertion in one critical section so every
-        // caller receives the same decoded identity, including concurrent loads.
-        return themes.withLock { themes in
-            if let theme = themes[key] {
-                return theme
-            }
-
-            do {
-                let theme = try ThemeResource.load(fileName: resource.fileName, from: bundle)
-                themes[key] = theme
-                return theme
-            } catch {
-                preconditionFailure(
-                    "Gamma could not install theme resource "
-                        + "\(resource.fileName.debugDescription): \(error.localizedDescription)"
-                )
-            }
         }
     }
 }

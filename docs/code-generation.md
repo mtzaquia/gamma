@@ -49,11 +49,11 @@ resources: [
 ]
 ```
 
-With `Themes/Variants/Night.theme.json` inside the copied folder, the generated references are `ThemeResource.base` and `ThemeResource.night`. Each includes its bundle-relative path. In a Swift package, use the bundle of the target containing the resources.
+With `Themes/Variants/Night.theme.json` inside the copied folder, the generated references are `ThemeResource.base` and `ThemeResource.night`. Each captures its bundle-relative path and the bundle of the target that compiles the generated file. Include the theme files as resources of that target.
 
 ```swift
 AppRoot()
-  .theme(useNightTheme ? ThemeResource.night : .base, bundle: .module)
+  .theme(useNightTheme ? ThemeResource.night : .base)
 ```
 
 ## Standalone CLI

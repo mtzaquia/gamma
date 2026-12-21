@@ -445,8 +445,8 @@ struct CodeGeneratorTests {
             try write(validThemeDocument(), to: input)
             let flat = try GammaCodeGenerator.generate(inputURL: input, template: .tokens)
             let copied = try GammaCodeGenerator.generate(inputURLs: [input], template: .tokens, bundleRoots: [root])
-            #expect(flat.source.contains(#"Self(fileName: "Brand.theme.json")"#))
-            #expect(copied.source.contains(#"Self(fileName: "Themes/Variant/Brand.theme.json")"#))
+            #expect(flat.source.contains(#"Self(fileName: "Brand.theme.json", bundle: GammaThemeBundle.bundle)"#))
+            #expect(copied.source.contains(#"Self(fileName: "Themes/Variant/Brand.theme.json", bundle: GammaThemeBundle.bundle)"#))
             #expect(!copied.source.contains(directory.path))
         }
     }
@@ -484,8 +484,8 @@ struct CodeGeneratorTests {
             )
 
             #expect(output.source.components(separatedBy: #"Self(rawValue: "test/default")"#).count - 1 == 2)
-            #expect(output.source.contains("static let day = Self(fileName: \"Day.theme.json\")"))
-            #expect(output.source.contains("static let night = Self(fileName: \"Night.theme.json\")"))
+            #expect(output.source.contains("nonisolated static let day = Self(fileName: \"Day.theme.json\", bundle: GammaThemeBundle.bundle)"))
+            #expect(output.source.contains("nonisolated static let night = Self(fileName: \"Night.theme.json\", bundle: GammaThemeBundle.bundle)"))
         }
     }
 

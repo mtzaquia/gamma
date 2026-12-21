@@ -305,7 +305,10 @@ private extension GammaCodeGenerator {
         writer.line("// periphery:ignore:all")
         writer.line("#if canImport(Gamma)")
         writer.blankLine()
+        writer.line("import Foundation")
         writer.line("import Gamma")
+        writer.blankLine()
+        writer.bundleMarker("GammaThemeBundle")
         writer.blankLine()
         writer.line("// MARK: - Theme resources")
         writer.blankLine()
@@ -316,7 +319,8 @@ private extension GammaCodeGenerator {
                     ([$0.lastPathComponent] + relativeComponents(of: url, under: $0)).joined(separator: "/")
                 } ?? url.lastPathComponent
                 writer.line(
-                    "static let \(try tokenAccessor(stem)) = Self(fileName: \(swiftStringLiteral(path)))"
+                    "nonisolated static let \(try tokenAccessor(stem)) = "
+                    + "Self(fileName: \(swiftStringLiteral(path)), bundle: GammaThemeBundle.bundle)"
                 )
             }
         }
@@ -486,13 +490,7 @@ private extension GammaCodeGenerator {
         writer.line("import Foundation")
         writer.line("import Gamma")
         writer.blankLine()
-        writer.block("nonisolated private final class GammaAssetBundle") { writer in
-            writer.line("#if SWIFT_PACKAGE")
-            writer.line("static let bundle = Bundle.module")
-            writer.line("#else")
-            writer.line("static let bundle = Bundle(for: GammaAssetBundle.self)")
-            writer.line("#endif")
-        }
+        writer.bundleMarker("GammaAssetBundle")
 
         for (kind, illustration) in [("IconAsset", false), ("IllustrationAsset", true)] {
             let names = entries.filter { $0.isIllustration == illustration }.map(\.name).sorted()
@@ -645,6 +643,16 @@ private struct SourceWriter {
         try body(&self)
         indentation -= 1
         line("}")
+    }
+
+    mutating func bundleMarker(_ name: String) {
+        block("nonisolated private final class \(name)") { writer in
+            writer.line("#if SWIFT_PACKAGE")
+            writer.line("static let bundle = Bundle.module")
+            writer.line("#else")
+            writer.line("static let bundle = Bundle(for: \(name).self)")
+            writer.line("#endif")
+        }
     }
 
     mutating func docComment(description: String?, key: String) {

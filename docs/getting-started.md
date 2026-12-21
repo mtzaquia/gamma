@@ -115,12 +115,7 @@ Installing a theme also applies its default font and foreground colors to the su
 
 `ThemeResource.app` is generated from the unchanged `App.theme.json` filename. Type inference lets the modifier spell it as `.app`, keeping resource lookup and token aliases tied to the same validated build input without requiring a second manifest or application wrapper.
 
-The example is an Xcode app target, where the modifier defaults to `Bundle.main`. Inside a Swift package target, point it at that module's processed resources:
-
-```swift
-ContentView()
-  .theme(.app, bundle: .module)
-```
+The generated resource carries the bundle of the target that owns the JSON. Use `.theme(.app)` in both apps and Swift packages, including when you import the resource from another module.
 
 Custom resolution policy and bundled fonts stay part of the same installation call:
 
@@ -135,7 +130,7 @@ ContentView()
 
 The example theme uses `"fontName": "system"`, so it needs no font files. For [named faces](themes.md#fonts), supply local URLs for any fonts the app needs to register. Gamma applies the colors and layout immediately, uses a system face for missing fonts, and refreshes text in place after registration.
 
-Use `try ThemeResource.app.load(from:)` directly only when missing or malformed bundled configuration is recoverable and the app wants to present its own fallback UI.
+Use `try ThemeResource.app.load()` to handle missing or malformed JSON yourself or to preload the theme off the main actor. Loading is synchronous on the calling thread. The modifier reuses the first successful load, so it can still apply the theme on the first frame.
 
 ## Resolve tokens in a view
 
