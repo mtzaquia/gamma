@@ -22,10 +22,7 @@
 
 import SwiftUI
 
-/// A text view that automatically applies the active theme's line height.
-///
-/// Use `DSText` in place of SwiftUI's `Text` whenever a theme font has been
-/// applied via `.font(_:)` so that line height is respected correctly.
+/// A text view with the theme font's scaled line height as its minimum height.
 public struct DSText: View {
     @Environment(\.themeFontLineHeight) private var lineHeight
 
@@ -36,18 +33,29 @@ public struct DSText: View {
             .frame(minHeight: lineHeight)
     }
 
+    /// Preserves the formatting and localization of an existing SwiftUI text value.
+    public init(_ text: Text) {
+        self.text = text
+    }
+
     @inlinable public init(verbatim content: String) {
         self.text = Text(verbatim: content)
     }
 
+    // Match Text's overload priorities so literals use LocalizedStringKey
+    // while runtime strings remain verbatim.
+    @_disfavoredOverload
     public init<S>(_ content: S) where S : StringProtocol {
         self.text = Text(content)
     }
 
+    // Let the string catalog extractor read the table and comment just as it does for Text.
+    @_semantics("swiftui.init_with_localization")
     public init(_ key: LocalizedStringKey, tableName: String? = nil, bundle: Bundle? = nil, comment: StaticString? = nil) {
         self.text = Text(key, tableName: tableName, bundle: bundle, comment: comment)
     }
 
+    @_disfavoredOverload
     public init(_ resource: LocalizedStringResource) {
         self.text = Text(resource)
     }
@@ -89,6 +97,7 @@ public struct DSText: View {
         self.text = Text(timerInterval: timerInterval, pauseTime: pauseTime, countsDown: countsDown, showsHours: showsHours)
     }
 
+    @_disfavoredOverload
     public init(_ attributedContent: AttributedString) {
         self.text = Text(attributedContent)
     }
@@ -99,6 +108,7 @@ public struct DSText: View {
     }
 
     @available(iOS 18, macOS 15, *)
+    @_disfavoredOverload
     public init<V, F>(_ source: TimeDataSource<V>, format: F) where V == F.FormatInput, F : DiscreteFormatStyle, F.FormatOutput == String {
         self.text = Text(source, format: format)
     }

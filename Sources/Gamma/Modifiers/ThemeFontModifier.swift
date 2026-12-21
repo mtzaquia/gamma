@@ -24,7 +24,7 @@ import SwiftUI
 
 public extension View {
     /// Applies a theme font, setting the font face, line spacing, kerning, and text case.
-    func font(_ themeFont: ThemeFont?) -> some View {
+    func font(_ themeFont: ThemeFont) -> some View {
         modifier(ThemeFontModifier(themeFont: themeFont))
     }
 }
@@ -33,16 +33,16 @@ private struct ThemeFontModifier: ViewModifier {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.themeFontsPending) private var pending
 
-    let themeFont: ThemeFont?
+    let themeFont: ThemeFont
 
     func body(content: Content) -> some View {
         // A stored ThemeFont also needs to refresh when its face becomes available.
         let _ = pending
         content
-            .font(themeFont?.font(for: dynamicTypeSize))
-            .lineSpacing(themeFont?.lineSpacing(for: dynamicTypeSize) ?? .zero)
-            .kerning(themeFont?.kerning(for: dynamicTypeSize) ?? 0)
-            .textCase(themeFont?.textCase)
-            .environment(\.themeFontLineHeight, themeFont?.lineHeight(for: dynamicTypeSize))
+            .font(themeFont.font(for: dynamicTypeSize))
+            .lineSpacing(themeFont.lineSpacing(for: dynamicTypeSize) ?? .zero)
+            .kerning(themeFont.kerning(for: dynamicTypeSize))
+            .textCase(themeFont.textCase)
+            .environment(\.themeFontLineHeight, themeFont.lineHeight(for: dynamicTypeSize))
     }
 }

@@ -73,6 +73,46 @@ private extension Theme.Alias where Scope == OnSurfaceColorGroup {
 
 @Suite("Public API contracts")
 struct PublicAPIContractTests {
+    @Test("DSText preserves an existing Text and its inline formatting")
+    func composedText() throws {
+        let label = Text("Hello \(Text(verbatim: "Gamma").bold())").font(.system(size: 32))
+        #expect(try width(DSText(label)) == width(label))
+        #expect(try width(DSText(label)) > width(Text(verbatim: "Hello Gamma")))
+    }
+
+    @Test("DSText respects the localization table, bundle and verbatim strings")
+    func localizedText() throws {
+        let key = "welcome"
+        let translated = Bundle.module.localizedString(forKey: key, value: nil, table: "TextTests")
+        #expect(translated != key)
+        let localized = DSText("welcome", tableName: "TextTests", bundle: .module)
+        let resource = LocalizedStringResource("welcome", table: "TextTests", bundle: .atURL(Bundle.module.bundleURL))
+        #expect(try width(localized) == width(Text(verbatim: translated)))
+        #expect(try width(DSText(resource)) == width(localized))
+        #expect(try width(DSText(key)) == width(Text(verbatim: key)))
+        #expect(try width(DSText(verbatim: "welcome")) == width(Text(verbatim: key)))
+    }
+
+    @Test("A resolved theme font overrides an inherited SwiftUI font", arguments: [DynamicTypeSize.large, .accessibility2])
+    func appliesThemeFont(size: DynamicTypeSize) throws {
+        let theme = try ThemeResource(fileName: "Modifier.theme.json", bundle: .module).load()
+        var observed: Font?
+        var expected: Font?
+        let view = ThemeFontProbe { actual, token in
+            observed = actual
+            expected = token.font(for: size)
+        }
+        .theme(theme)
+        .dynamicTypeSize(size)
+        _ = try width(view)
+        #expect(try #require(observed) == #require(expected))
+    }
+
+    private func width(_ view: some View) throws -> Int {
+        let renderer = ImageRenderer(content: view.fixedSize())
+        return try #require(renderer.cgImage).width
+    }
+
     @Test("An icon keeps its category when switching between local and remote sources")
     func assetOrigins() throws {
         let local = LocalIcon(resource: .init(name: "spark", bundle: .module))
@@ -180,6 +220,28 @@ private func foregroundToken(for variant: ColorVariant) -> Theme.Alias<Theme.Col
         .surfacePrimary
     case .secondary:
         .onSurfaceLink
+    }
+}
+
+private struct ThemeFontProbe: View {
+    @ThemeReader private var theme
+    let capture: (Font?, ThemeFont) -> Void
+
+    var body: some View {
+        let token = theme.font(Theme.Alias<Theme.Fonts>(rawValue: "typography/body"))
+        ReadFont { capture($0, token) }
+            .font(token)
+            .font(Font.system(size: 8))
+    }
+
+    private struct ReadFont: View {
+        @Environment(\.font) private var font
+        let capture: (Font?) -> Void
+
+        var body: some View {
+            capture(font)
+            return DSText("Hello")
+        }
     }
 }
 

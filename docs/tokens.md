@@ -131,7 +131,7 @@ Text("Account")
 
 ## Typography
 
-`theme.font(...)` returns a `ThemeFont`. Apply it with Gamma's `View.font(_:)` overload:
+`theme.font(...)` returns a nonoptional `ThemeFont`. Apply it with Gamma's `View.font(_:)` overload. SwiftUI handles native fonts and `.font(nil)`.
 
 ```swift
 DSText("Readable at every size")
@@ -147,6 +147,15 @@ The modifier applies:
 - the token's text case.
 
 Use `DSText` when single-line text should occupy at least the token's scaled line height. It accepts the common SwiftUI `Text` inputs and reads that value from the environment. The font modifier applies line spacing to multiline content; `DSText` does not replace SwiftUI's text-layout engine with an exact line-height renderer.
+
+Like SwiftUI’s `Text`, `DSText` localizes string literals and interpolations. A stored `String` displays verbatim. You can pass an existing `Text` to preserve inline formatting.
+
+```swift
+DSText("Details", tableName: "Cards", comment: "Card title")
+DSText(verbatim: "Gamma")
+DSText(Text("Welcome, \(Text(verbatim: name).bold())"))
+  .font(theme.font(.typographyBody))
+```
 
 `ThemeFont` also exposes platform fonts and attributed-text values. Read the current Dynamic Type size from the environment and pass it explicitly:
 

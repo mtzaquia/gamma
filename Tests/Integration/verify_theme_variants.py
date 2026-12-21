@@ -17,6 +17,38 @@ def swift(directory, *arguments, fails=False):
     return output
 
 
+def verify_text(package):
+    # Compile a separate client using the same string extraction as Xcode.
+    products = Path(swift(package, "build", "--show-bin-path").strip())
+    source = package / "TextClient.swift"
+    source.write_text(r'''import SwiftUI
+import Gamma
+
+@MainActor func reset(_ view: some View) -> some View { view.font(nil) }
+
+@MainActor func labels(_ name: String, _ token: ThemeFont) -> some View {
+    VStack {
+        DSText("Title")
+        DSText("Hello \(name)")
+        DSText("Details", tableName: "Cards", comment: "Card title")
+        DSText(verbatim: "Not a key")
+        DSText(name)
+        DSText(Text(verbatim: name).bold()).font(token)
+        Text(verbatim: name).font(.body)
+    }.font(nil)
+}
+''')
+    subprocess.run([
+        "swiftc", "-swift-version", "6", "-enable-upcoming-feature", "MemberImportVisibility",
+        "-I", products, "-I", products / "Modules", "-c", source, "-o", package / "TextClient.o",
+        "-emit-localized-strings", "-emit-localized-strings-path", package,
+    ], check=True, cwd=package, timeout=120)
+    tables = json.loads((package / "TextClient.stringsdata").read_text())["tables"]
+    assert {item["key"] for item in tables["Localizable"]} == {"Title", "Hello %@"}, tables
+    assert [(item["key"], item["comment"]) for item in tables["Cards"]] == [("Details", "Card title")], tables
+    print("PASS: native font resets compile and DSText preserves localized keys, tables and comments", flush=True)
+
+
 def verify(package):
     gamma = Path(__file__).resolve().parents[2]
     target = package / "Sources/Probe"
@@ -172,6 +204,7 @@ print("Loaded all variants", spacing.rawValue)
     assert "Loaded all variants spacing/default" in output, output
     print("PASS: import Gamma alone exposes theme values and errors with member visibility enabled", flush=True)
     print("PASS: generated families reject downloaded references to missing colours", flush=True)
+    verify_text(package)
     wrong_family = target / "WrongFamily.swift"
     for call in [
         "gradient(.contentText)", "color(.typographyBody)", "font(.spacingDefault)",

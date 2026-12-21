@@ -6,6 +6,10 @@ The theme JSON and generated aliases stay the same. Apps using the standard reso
 
 `import Gamma` is enough to construct theme values, read `RawTheme` and inspect `ThemeValidationError`, including in targets with member import visibility enabled. Remove any `import GammaSchema` added for those APIs.
 
+Gamma’s `.font(_:)` now takes a nonoptional `ThemeFont`. Calls such as `.font(theme.font(.typographyBody))` stay the same. Unwrap a stored `ThemeFont?` before applying it. SwiftUI handles `.font(nil)` again.
+
+`DSText` now treats literals and interpolations as localization keys, including the table and comment supplied for string catalog extraction. Use `DSText(verbatim:)` for a literal that should stay unchanged. You can also pass an existing SwiftUI `Text` to `DSText`.
+
 `ThemeModes()` selects `light` and `dark` colors, `default` fonts without cascades, and `default` units. Supply just the properties that differ. Selecting a custom mode supplies the family type for validation and overrides.
 
 ```swift
