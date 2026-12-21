@@ -125,7 +125,7 @@ nonisolated struct ThemeExtensionRegistrations: Equatable, Sendable {
     static let empty = Self([])
 
     let values: [any ThemeExtension.Type]
-    let identifiers: [ObjectIdentifier]
+    private let identifiers: [ObjectIdentifier]
 
     var count: Int { values.count }
 

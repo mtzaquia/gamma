@@ -33,7 +33,7 @@ nonisolated public struct ThemeProxy: DynamicProperty {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.theme) private var theme
-    @Environment(\.themeModeTable) private var modeTable
+    @Environment(\.themeModeResolver) private var modeResolver
     @Environment(\.themeExtensions) private var themeExtensions
     @Environment(\.themeFontRegistration) private var fontRegistration
 
@@ -46,13 +46,13 @@ nonisolated public struct ThemeProxy: DynamicProperty {
 
         init(
             theme: RawTheme,
-            modeTable: ThemeModeTable,
+            modeResolver: any ThemeModeResolving,
             context: ThemeModeContext,
             extensions: ThemeExtensionRegistrations,
             fontRegistration: ThemeFontRegistrationContext
         ) {
             self.theme = theme
-            modes = modeTable.modes(for: context)
+            modes = modeResolver.modes(for: context)
             colorScheme = context.colorScheme
             ThemeDiagnostics.validate(
                 theme,
@@ -66,7 +66,7 @@ nonisolated public struct ThemeProxy: DynamicProperty {
     private func makeSnapshot() -> Snapshot {
         Snapshot(
             theme: theme,
-            modeTable: modeTable,
+            modeResolver: modeResolver,
             context: ThemeModeContext(
                 colorScheme: colorScheme,
                 layoutDirection: layoutDirection,

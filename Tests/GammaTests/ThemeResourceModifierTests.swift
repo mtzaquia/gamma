@@ -214,6 +214,61 @@ struct ThemeResourceModifierTests {
         #expect(Set(observations.map(\.identity)).count == 1)
     }
 
+    @Test("Resolver state updates without an explicit cache identity")
+    func implicitIdentityChanges() throws {
+        var observations: [ResourceObservation] = []
+        func root(other: Bool) -> some View {
+            ResourceUnitProbe { observations.append($0) }
+                .theme(
+                    ThemeResource(fileName: "Alternate.theme.json"), bundle: .module,
+                    modeResolver: ResourceModeResolver(alternate: true, otherUnitMode: other),
+                    extensions: [ResourceExtras.self]
+                )
+        }
+        let controller = UIHostingController(rootView: root(other: false))
+        let window = makeWindow(controller: controller)
+        defer { window.isHidden = true }
+        #expect(observations.last?.unit == 36)
+        controller.rootView = root(other: true)
+        controller.view.setNeedsLayout()
+        window.layoutIfNeeded()
+        #expect(observations.last?.unit == 48)
+        #expect(Set(observations.map(\.identity)).count == 1)
+    }
+
+    @Test("Changing only the unit mode keeps registered fonts ready")
+    func policyChangesLeaveFontsReady() async throws {
+        let font = UIFont.systemFont(ofSize: 12)
+        let coreTextFont = CTFontCreateWithName(font.fontName as CFString, font.pointSize, nil)
+        let fontURL = try #require(CTFontCopyAttribute(coreTextFont, kCTFontURLAttribute) as? URL)
+        let model = ResourceSelection()
+        model.alternate = true
+        var observations: [ResourceObservation] = []
+        func root() -> ResourceSwitchingView {
+            ResourceSwitchingView(model: model, fontURLs: [fontURL]) { observations.append($0) }
+        }
+        let controller = UIHostingController(rootView: root())
+        let window = makeWindow(controller: controller)
+        defer { window.isHidden = true }
+        for _ in 0..<100 where observations.last?.registration.isPending != false {
+            try await Task.sleep(for: .milliseconds(10))
+            window.layoutIfNeeded()
+        }
+        let first = try #require(observations.last)
+        #expect(first.unit == 36)
+        #expect(first.registration == .init(revision: 1, isPending: false))
+        let count = observations.count
+        model.otherUnitMode = true
+        controller.rootView = root()
+        controller.view.setNeedsLayout()
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(60))
+        window.layoutIfNeeded()
+        #expect(observations.last?.unit == 48)
+        #expect(observations.dropFirst(count).allSatisfy { !$0.registration.isPending })
+        #expect(observations.last?.registration.revision == 1)
+    }
+
     private func makeWindow(_ view: some View) -> UIWindow {
         makeWindow(controller: UIHostingController(rootView: view))
     }
@@ -299,7 +354,6 @@ private struct ResourceSwitchingView: View {
 private struct ResourceModeResolver: ThemeModeResolving {
     let alternate: Bool
     var otherUnitMode = false
-    var cacheIdentity: AnyHashable { [alternate, otherUnitMode] }
 
     func modes(for _: ThemeModeContext) -> ThemeModes {
         guard alternate else { return ThemeModes() }

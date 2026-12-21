@@ -46,7 +46,7 @@ public extension View {
     ) -> some View {
         ThemeInstallationView(
             content: self,
-            source: .resource(resource, bundle: bundle),
+            theme: ThemeResourceCache.load(resource, from: bundle),
             modeResolver: DefaultThemeModeResolver(),
             extensions: [],
             fontURLs: fontURLs
@@ -77,7 +77,7 @@ public extension View {
     ) -> some View {
         ThemeInstallationView(
             content: self,
-            source: .resource(resource, bundle: bundle),
+            theme: ThemeResourceCache.load(resource, from: bundle),
             modeResolver: modeResolver,
             extensions: extensions,
             fontURLs: fontURLs
@@ -99,7 +99,7 @@ public extension View {
     ) -> some View {
         ThemeInstallationView(
             content: self,
-            source: .rawTheme(rawTheme),
+            theme: rawTheme,
             modeResolver: DefaultThemeModeResolver(),
             extensions: [],
             fontURLs: fontURLs
@@ -125,7 +125,7 @@ public extension View {
     ) -> some View {
         ThemeInstallationView(
             content: self,
-            source: .rawTheme(rawTheme),
+            theme: rawTheme,
             modeResolver: modeResolver,
             extensions: extensions,
             fontURLs: fontURLs
@@ -134,37 +134,28 @@ public extension View {
 }
 
 private struct ThemeInstallationView<Content: View, ModeResolver: ThemeModeResolving>: View {
-    @State private var modeResolution = ThemeModeResolution()
     @State private var fontRegistrationRevision = 0
-    @State private var completedFontInstallationID: ThemeInstallationID?
+    @State private var completedFontURLs: [URL] = []
 
     let content: Content
     let theme: RawTheme
-    let source: ThemeInstallationSource
     let modeResolver: ModeResolver
     let extensions: ThemeExtensionRegistrations
     let fontURLs: [URL]
 
     var body: some View {
-        let modeTable = modeResolution.table(for: modeResolver)
-        let installationID = ThemeInstallationID(
-            source: source.id,
-            fontURLs: fontURLs,
-            resolverID: modeTable.resolverID,
-            extensions: extensions.identifiers
-        )
         let fontRegistration = ThemeFontRegistrationContext(
             revision: fontRegistrationRevision,
-            isPending: !fontURLs.isEmpty && completedFontInstallationID != installationID
+            isPending: !fontURLs.isEmpty && completedFontURLs != fontURLs
         )
 
         content
             .modifier(ThemeModifier(defaults: theme.defaults))
             .environment(\.theme, theme)
-            .environment(\.themeModeTable, modeTable)
+            .environment(\.themeModeResolver, modeResolver)
             .environment(\.themeExtensions, extensions)
             .environment(\.themeFontRegistration, fontRegistration)
-            .task(id: installationID) {
+            .task(id: fontURLs) {
                 guard !fontURLs.isEmpty else { return }
                 let postScriptNames = await Registrar.registerFonts(at: fontURLs)
 
@@ -175,63 +166,24 @@ private struct ThemeInstallationView<Content: View, ModeResolver: ThemeModeResol
                 transaction.disablesAnimations = true
                 withTransaction(transaction) {
                     fontRegistrationRevision &+= 1
-                    completedFontInstallationID = installationID
+                    completedFontURLs = fontURLs
                 }
             }
     }
 
     init(
         content: Content,
-        source: ThemeInstallationSource,
+        theme: RawTheme,
         modeResolver: ModeResolver,
         extensions: [any ThemeExtension.Type],
         fontURLs: [URL]
     ) {
         self.content = content
-        self.theme = source.immediateTheme
-        self.source = source
+        self.theme = theme
         self.modeResolver = modeResolver
         self.extensions = ThemeExtensionRegistrations(extensions)
         self.fontURLs = fontURLs
     }
-}
-
-private enum ThemeInstallationSource {
-    case rawTheme(RawTheme)
-    case resource(ThemeResource, bundle: Bundle)
-
-    var id: ThemeInstallationSourceID {
-        switch self {
-        case let .rawTheme(theme):
-            .rawTheme(theme)
-        case let .resource(resource, bundle):
-            .resource(ThemeResourceCacheKey(
-                fileName: resource.fileName,
-                bundleURL: bundle.bundleURL.standardizedFileURL
-            ))
-        }
-    }
-
-    var immediateTheme: RawTheme {
-        switch self {
-        case let .rawTheme(theme):
-            theme
-        case let .resource(resource, bundle):
-            ThemeResourceCache.load(resource, from: bundle)
-        }
-    }
-}
-
-nonisolated private struct ThemeInstallationID: Hashable, Sendable {
-    let source: ThemeInstallationSourceID
-    let fontURLs: [URL]
-    let resolverID: UUID?
-    let extensions: [ObjectIdentifier]
-}
-
-nonisolated private enum ThemeInstallationSourceID: Hashable, Sendable {
-    case rawTheme(RawTheme)
-    case resource(ThemeResourceCacheKey)
 }
 
 private struct ThemeModifier: ViewModifier {

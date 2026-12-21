@@ -172,7 +172,7 @@ This contract check applies to files visible to the generator. If a theme exists
 
 ## Isolation and platform boundary
 
-The `Gamma` SwiftUI target uses main-actor isolation by default, matching view and environment lifecycle on iOS and macOS. The shared schema target and code generator are platform-neutral. `RawTheme` and its raw token values are `Sendable`, so server JSON can be decoded and schema-validated away from the UI actor before the resulting value is installed. `ThemeOverrides` is also `Sendable` and belongs to the cross-platform runtime target. Gamma evaluates custom mode resolvers on the main actor. SwiftUI can read the resulting mode table off the main actor during rendering.
+The `Gamma` SwiftUI target uses main-actor isolation by default, matching view and environment lifecycle on iOS and macOS. The shared schema target and code generator are platform-neutral. `RawTheme` and its raw token values are `Sendable`, so server JSON can be decoded and schema-validated away from the UI actor before the resulting value is installed. `ThemeOverrides` is also `Sendable` and belongs to the cross-platform runtime target. SwiftUI can evaluate a [mode resolver](modes.md#swiftui-updates) off the main actor. Pass any app state to the resolver as immutable values.
 
 Host `swift test` exercises the schema, generator, and platform-independent runtime contracts on macOS. Runtime tests that depend on UIKit or an iOS window lifecycle execute against an iOS Simulator.
 

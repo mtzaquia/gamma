@@ -40,7 +40,7 @@ struct TokenResolutionTests {
     private func proxy(_ theme: RawTheme) -> ThemeProxy {
         ThemeProxy(snapshot: .init(
             theme: theme,
-            modeTable: .standard,
+            modeResolver: DefaultThemeModeResolver(),
             context: .init(colorScheme: .light, layoutDirection: .leftToRight, horizontalSizeClass: nil),
             extensions: .empty,
             fontRegistration: .ready

@@ -182,14 +182,14 @@ public struct WithThemeOverrides<Content: View>: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.themeExtensions) private var themeExtensions
-    @Environment(\.themeModeTable) private var modeTable
+    @Environment(\.themeModeResolver) private var modeResolver
     @Environment(\.themeFontRegistration) private var fontRegistration
 
     let overrides: ThemeOverrides
     let content: Content
 
     public var body: some View {
-        let modes = modeTable.modes(
+        let modes = modeResolver.modes(
             for: ThemeModeContext(
                 colorScheme: colorScheme,
                 layoutDirection: layoutDirection,

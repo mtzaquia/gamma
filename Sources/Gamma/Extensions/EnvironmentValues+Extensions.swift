@@ -35,9 +35,9 @@ nonisolated extension EnvironmentValues {
         set { self[ThemeKey.self] = newValue }
     }
 
-    var themeModeTable: ThemeModeTable {
-        get { self[ThemeModeTableKey.self] }
-        set { self[ThemeModeTableKey.self] = newValue }
+    var themeModeResolver: any ThemeModeResolving {
+        get { self[ThemeModeResolverKey.self] }
+        set { self[ThemeModeResolverKey.self] = newValue }
     }
 
     var themeExtensions: ThemeExtensionRegistrations {
@@ -60,8 +60,8 @@ nonisolated private enum ThemeKey: EnvironmentKey {
     static let defaultValue = RawTheme.empty
 }
 
-nonisolated private enum ThemeModeTableKey: EnvironmentKey {
-    static let defaultValue = ThemeModeTable.standard
+nonisolated private enum ThemeModeResolverKey: EnvironmentKey {
+    static let defaultValue: any ThemeModeResolving = DefaultThemeModeResolver()
 }
 
 nonisolated private enum ThemeExtensionsKey: EnvironmentKey {

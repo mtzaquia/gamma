@@ -72,30 +72,26 @@ The standard resolver does not vary fonts or units with layout direction or size
 
 ## SwiftUI updates
 
-`@ThemeReader` participates in SwiftUI's dynamic-property lifecycle. It reads the active theme and selects the precomputed modes for the current color scheme, layout direction, and horizontal size class. Changing one of those values invalidates the consuming view through SwiftUI's normal dependency tracking.
+Each `@ThemeReader` selects modes for its own color scheme, layout direction, and horizontal size class when SwiftUI updates it. All token reads in that snapshot share one selection. Two views under the same theme can use different modes if one has a local environment override.
 
-For custom resolvers, Gamma calls `modes(for:)` on the main actor during installation and when the resolver’s cache identity changes. It evaluates all twelve combinations of appearance, layout direction, and size class, including a `nil` size class. The standard resolver skips this work. Token reads use the selected modes from the same environment snapshot, including when SwiftUI updates dynamic properties off the main thread. Keep `modes(for:)` cheap, deterministic, and free of side effects, and use the supplied context for environment-dependent choices.
-
-Stateless resolvers need no identity boilerplate. If a resolver stores policy state that can change its answer for the same context, expose that state through `cacheIdentity`.
+SwiftUI can update readers off the main actor. `ThemeModeResolving` is `Sendable`, and `modes(for:)` runs synchronously wherever the reader updates. Keep the calculation inexpensive and free of side effects. Build the resolver from the values it needs in the view that installs the theme.
 
 ```swift
-struct AppThemeModeResolver: ThemeModeResolving {
+struct CampaignModes: ThemeModeResolving {
   let campaign: String
-
-  var cacheIdentity: AnyHashable { campaign }
 
   func modes(for context: ThemeModeContext) -> ThemeModes {
     ThemeModes(
-      colors: .init(
-        light: "\(campaign)-light",
-        dark: "\(campaign)-dark"
-      )
+      colors: .init(light: "\(campaign)-light", dark: "\(campaign)-dark")
     )
   }
 }
+
+AppRoot()
+  .theme(.app, modeResolver: CampaignModes(campaign: preferences.campaign))
 ```
 
-Passing a resolver with a new identity rebuilds the mode table. If a future size-class case is outside the precomputed table, Gamma uses standard modes for that context.
+When SwiftUI observes a change to `preferences.campaign`, the view passes the new value to the resolver. Read observable state in the view so SwiftUI can track the dependency.
 
 Dynamic Type remains outside the resolver because the font modifier rebuilds its scaled concrete font when `dynamicTypeSize` changes.
 

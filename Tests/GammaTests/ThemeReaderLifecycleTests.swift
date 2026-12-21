@@ -31,8 +31,8 @@ import UIKit
 
 @Suite("Theme reader lifecycle")
 struct ThemeReaderLifecycleTests {
-    @Test("One mode table supplies all token resolutions without reevaluating the resolver")
-    func resolvesFromOnePrecomputedTable() async throws {
+    @Test("Token reads reuse the current reader snapshot")
+    func resolvesFromOneSnapshot() async throws {
         let counter = ResolutionCounter()
         let model = try LifecycleModel(themeJSON: Self.themeJSON(compactUnit: 12))
         var observations: [LifecycleObservation] = []
@@ -43,7 +43,7 @@ struct ThemeReaderLifecycleTests {
 
         await render(window)
 
-        #expect(observations.first?.resolverInvocation == 12)
+        #expect(observations.first?.additionalResolutions == 0)
         #expect(observations.first?.unit == 12)
         #expect(observations.first?.fontName == "Helvetica")
         window.isHidden = true
@@ -338,6 +338,7 @@ private struct LifecycleProbe: View {
     let onResolve: (LifecycleObservation) -> Void
 
     var body: some View {
+        let before = counter.value
         let color = theme.color(LifecycleColorAlias(rawValue: "content/text"))
         let font = theme.font(LifecycleFontAlias(rawValue: "typography/body"))
         let unit = theme.unit(LifecycleUnitAlias(rawValue: "spacing/default"))
@@ -346,7 +347,7 @@ private struct LifecycleProbe: View {
         let dark = uiColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
 
         onResolve(LifecycleObservation(
-            resolverInvocation: counter.value,
+            additionalResolutions: counter.value - before,
             unit: unit,
             fontName: font.uiFont(for: dynamicTypeSize).fontName,
             fontSize: font.uiFont(for: dynamicTypeSize).pointSize,
@@ -358,7 +359,7 @@ private struct LifecycleProbe: View {
 }
 
 private struct LifecycleObservation {
-    let resolverInvocation: Int
+    let additionalResolutions: Int
     let unit: CGFloat
     let fontName: String
     let fontSize: CGFloat

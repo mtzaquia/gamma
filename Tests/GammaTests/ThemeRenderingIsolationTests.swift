@@ -37,10 +37,10 @@ struct ThemeRenderingIsolationTests {
     @MainActor
     func resolvesInstalledThemeOffMain() async throws {
         let theme = try ThemeResource(fileName: "Modifier.theme.json").load(from: .module)
-        let modeTable = ThemeModeResolution().table(for: DefaultThemeModeResolver())
+        let modeResolver = DefaultThemeModeResolver()
 
         let color = await Task.detached {
-            Self.validateAndResolve(theme: theme, modeTable: modeTable)
+            Self.validateAndResolve(theme: theme, modeResolver: modeResolver)
         }.value
 
         // SwiftUI's AppKit bridge evaluates NSAppearance on the main thread.
@@ -49,7 +49,7 @@ struct ThemeRenderingIsolationTests {
         #expect(color.resolve(in: environment).red > 0.8)
     }
 
-    private nonisolated static func validateAndResolve(theme: RawTheme, modeTable: ThemeModeTable) -> Color {
+    private nonisolated static func validateAndResolve(theme: RawTheme, modeResolver: any ThemeModeResolving) -> Color {
         #expect(!Thread.isMainThread)
 
         var environment = EnvironmentValues()
@@ -60,22 +60,22 @@ struct ThemeRenderingIsolationTests {
         )
 
         #expect(environment.theme == .empty)
-        #expect(environment.themeModeTable.modes(for: context).units == "default")
+        #expect(environment.themeModeResolver.modes(for: context).units == "default")
         #expect(environment.themeExtensions.count == 0)
         #expect(!environment.themeFontRegistration.isPending)
         #expect(environment.themeFontLineHeight == nil)
 
         environment.theme = theme
-        environment.themeModeTable = modeTable
+        environment.themeModeResolver = modeResolver
 
         let snapshot = ThemeProxy.Snapshot(
             theme: environment.theme,
-            modeTable: environment.themeModeTable,
+            modeResolver: environment.themeModeResolver,
             context: context,
             extensions: environment.themeExtensions,
             fontRegistration: environment.themeFontRegistration
         )
-        #expect(snapshot.modes == modeTable.modes(for: context))
+        #expect(snapshot.modes == modeResolver.modes(for: context))
         #expect(snapshot.modes.fonts.primary == "default")
         #expect(theme.validationIssues(modes: snapshot.modes).isEmpty)
 

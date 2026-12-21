@@ -212,11 +212,10 @@ struct ThemeExtensionTests {
     @Test("Reference payloads resolved off main are owned by each caller")
     func referencePayloadsAreNotShared() async throws {
         let theme = try decode(Self.themeJSON)
-        let table = ThemeModeResolution().table(for: TestExtensionModeResolver())
         try await Task.detached {
             let snapshot = ThemeProxy.Snapshot(
                 theme: theme,
-                modeTable: table,
+                modeResolver: TestExtensionModeResolver(),
                 context: ThemeModeContext(
                     colorScheme: .light,
                     layoutDirection: .leftToRight,

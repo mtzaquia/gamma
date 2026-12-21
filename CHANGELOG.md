@@ -30,10 +30,12 @@ AppRoot()
 | Generic helpers using `ThemeExtension` for all families | Use `ThemeTokenFamily` for shared code. Keep `ThemeExtension` for custom families. |
 | `theme.resolve(unitAlias)` | Use `theme.unit(unitAlias)`. It returns a nonoptional `CGFloat` with a fallback of `0` on failure in Release. `resolve(_:)` accepts only custom families. |
 
+`ThemeModeResolving` now requires `Sendable` and a nonisolated `modes(for:)`. Remove `cacheIdentity`. Read main-actor state in the installing view and pass those values to the resolver. An ordinary value-type resolver with immutable, sendable inputs needs no extra annotations.
+
 See [Mode resolution](docs/modes.md) and [Theme extensions](docs/theme-extensions.md) for complete examples.
 
 ## Resolution and caching
 
 - Gamma reads units directly and caches dynamic colors by both selected color values. A rejected alias from the wrong group no longer affects valid color reads.
-- Gamma caches parsed text styles and concrete fonts separately. The standard resolver skips computing twelve identical selections.
+- Gamma caches parsed text styles and concrete fonts separately. Each reader computes one selection per SwiftUI update. Changing the mode policy keeps registration ready when the font URLs stay the same.
 - Validation reports empty font cascade names with their index in the resolver output.

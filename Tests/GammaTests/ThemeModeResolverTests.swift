@@ -41,7 +41,6 @@ struct ThemeModeResolverTests {
         )
 
         #expect(modes.colors == ThemeColorModeSelection(light: "light", dark: "dark"))
-        #expect(ThemeModeResolution().table(for: DefaultThemeModeResolver()) == .standard)
         #expect(modes.fonts == ThemeFontModeSelection(primary: "default"))
         #expect(modes.units == "default")
     }
@@ -107,10 +106,11 @@ struct ThemeModeResolverTests {
         #expect(darkModes[TestMotion.self] == "expressive")
     }
 
-    @Test("The installed table matches the resolver for all twelve SwiftUI contexts")
-    func modeTableMatchesResolverForEveryContext() {
+    @Test("The environment uses the current resolver for all twelve SwiftUI contexts")
+    func environmentMatchesResolverForEveryContext() {
         let resolver = ContextModeResolver(revision: 1)
-        let table = ThemeModeResolution().table(for: resolver)
+        var environment = EnvironmentValues()
+        environment.themeModeResolver = resolver
         let sizeClasses: [UserInterfaceSizeClass?] = [.compact, .regular, nil]
 
         for colorScheme in [ColorScheme.light, .dark] {
@@ -121,30 +121,10 @@ struct ThemeModeResolverTests {
                         layoutDirection: layoutDirection,
                         horizontalSizeClass: horizontalSizeClass
                     )
-                    #expect(table.modes(for: context) == resolver.modes(for: context))
+                    #expect(environment.themeModeResolver.modes(for: context) == resolver.modes(for: context))
                 }
             }
         }
-    }
-
-    @Test("The installed table refreshes when the resolver cache identity changes")
-    func modeTableRefreshesWhenResolverIdentityChanges() {
-        let resolution = ThemeModeResolution()
-        let context = ThemeModeContext(
-            colorScheme: .dark,
-            layoutDirection: .rightToLeft,
-            horizontalSizeClass: nil
-        )
-
-        let first = resolution.table(for: ContextModeResolver(revision: 1))
-        let same = resolution.table(for: ContextModeResolver(revision: 1))
-        let updatedResolver = ContextModeResolver(revision: 2)
-        let updated = resolution.table(for: updatedResolver)
-
-        #expect(first == same)
-        #expect(first.resolverID != updated.resolverID)
-        #expect(first.modes(for: context) != updated.modes(for: context))
-        #expect(updated.modes(for: context) == updatedResolver.modes(for: context))
     }
 
 #if canImport(UIKit)
@@ -169,6 +149,30 @@ struct ThemeModeResolverTests {
 
         #expect(resolvedUnit == 24)
         window.isHidden = true
+    }
+
+    @Test("Sibling readers resolve their own size class under one installation")
+    func siblingSizeClasses() throws {
+        let theme = try JSONDecoder().decode(RawTheme.self, from: Data(Self.themeJSON.utf8))
+        var compact: CGFloat?
+        var regular: CGFloat?
+        let view = VStack {
+            UnitProbe { compact = $0 }
+                .environment(\.horizontalSizeClass, .compact)
+            WithThemeOverrides(overrides: ThemeOverrides()) {
+                UnitProbe { regular = $0 }
+            }
+            .environment(\.horizontalSizeClass, .regular)
+        }
+        .theme(theme, modeResolver: ResponsiveModeResolver())
+        .environment(\.horizontalSizeClass, .compact)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = UIHostingController(rootView: view)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        #expect(compact == 12)
+        #expect(regular == 24)
     }
 
     private static let themeJSON = """
@@ -224,8 +228,6 @@ struct ThemeModeResolverTests {
 private struct ContextModeResolver: ThemeModeResolving {
     let revision: Int
 
-    var cacheIdentity: AnyHashable { revision }
-
     func modes(for context: ThemeModeContext) -> ThemeModes {
         ThemeModes(
             colors: .init(light: context.colorScheme == .light ? "light" : "dim", dark: "dark"),
@@ -237,8 +239,6 @@ private struct ContextModeResolver: ThemeModeResolving {
 
 private struct ResponsiveModeResolver: ThemeModeResolving {
     var fallbackUnitMode = "default"
-
-    var cacheIdentity: AnyHashable { fallbackUnitMode }
 
     func modes(for context: ThemeModeContext) -> ThemeModes {
         let unitMode: String
