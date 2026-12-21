@@ -185,7 +185,7 @@ var body: some View {
 
 ## Validation and failures
 
-Unregistered top-level keys remain opaque during runtime validation. A registration adds these installation checks:
+During installation, Gamma leaves unregistered top-level keys opaque. Registering a family adds the following checks.
 
 - the root key exists and holds a keyed token dictionary;
 - aliases and names are non-empty;
@@ -199,6 +199,6 @@ Failures join Gamma's consolidated warning and trigger a debug assertion. In rel
 
 ## Runtime-only families
 
-Generated aliases come only from build inputs. A server theme must preserve that compiled alias contract. If a runtime-only family is absent from every build input, declare its family marker, alias accessors, and `ThemeExtension` conformance manually—or include its alias contract in a bundled build-time theme.
+Generated aliases come from build inputs. If a family exists only at runtime, declare its marker, aliases and `ThemeExtension` conformance manually. To use [full theme validation](tokens.md#server-provided-themes-and-fonts), include the family's aliases in your reference theme and pass its type in `extensions:`. The comparison rejects additional aliases and unregistered nonempty families.
 
 Next: [Theme format](themes.md) · [Mode resolution](modes.md) · [Using tokens](tokens.md)

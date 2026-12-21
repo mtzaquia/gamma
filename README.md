@@ -96,7 +96,7 @@ That is the core idea: the theme owns raw design values, the resolver chooses mo
 
 The generated `.app` resource and token aliases come from the same `App.theme.json` input. When a target bundles [multiple themes](docs/code-generation.md#multiple-themes), Gamma generates a resource handle for each file and one shared set of aliases. The build fails with both file paths and the differing keys if their contracts diverge.
 
-Server themes use the same runtime path: the app downloads and stores the JSON and font files, then passes the decoded `RawTheme` and local `fontURLs` to `.theme(...)`. Gamma activates the theme immediately, registers supplied fonts asynchronously, and refreshes themed text in place when they become available without owning networking or storage policy. After registration, it also checks that every resolver-selected primary and cascade PostScript name is available. Remote themes must preserve the alias contract compiled into the app; a runtime-only payload is schema-validated up front and a missing compiled alias is diagnosed when it is read. See [Using tokens](docs/tokens.md#server-provided-themes-and-fonts).
+For [server-provided themes](docs/tokens.md#server-provided-themes-and-fonts), the app downloads the JSON and any font files. Decode a `RawTheme` and call `try theme.validate(against: bundledTheme)` to check the compiled alias contract and default modes before publishing. Pass the validated theme and local font URLs to `.theme(...)`. Gamma registers the fonts asynchronously and refreshes text in place.
 
 ## Documentation
 

@@ -67,12 +67,11 @@ struct ScopedOverridesExample: View {
                     .foregroundStyle(theme.color(.textSecondary))
 
                 if overrideIsActive {
-                    WithThemeOverrides(overrides: SampleTheme.campaignOverrides) {
-                        CampaignCard(
-                            label: "Campaign override",
-                            accessibilityIdentifier: SampleAppAccessibility.overridesActive
-                        )
-                    }
+                    CampaignCard(
+                        label: "Campaign override",
+                        accessibilityIdentifier: SampleAppAccessibility.overridesActive
+                    )
+                    .themeOverrides(SampleTheme.campaignOverrides)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier(SampleAppAccessibility.overridesActive)
                 } else {

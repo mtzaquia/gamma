@@ -87,17 +87,15 @@ struct TokenResolutionTests {
     @Test("Color and unit overrides leave earlier snapshots unchanged")
     func overridesDoNotAffectOtherReaders() throws {
         let base = try theme()
-        var changed = base
         let unit = Theme.Alias<Theme.Units>(rawValue: "spacing/default")
         let color = Theme.Alias<Theme.Colors>(rawValue: "content/text")
-        let overrides = try ThemeOverrides(tokens: [
-            ThemeTokenOverride(unit, modes: ["default": 24]),
-            ThemeTokenOverride(color, modes: [
-                "light": .init(hex: "#FF0000", alpha: 0.5),
-                "dark": .init(hex: "#00FF00", alpha: 1),
-            ]),
+        var overrides = ThemeOverrides()
+        try overrides.set(unit, modes: ["default": 24])
+        try overrides.set(color, modes: [
+            "light": .init(hex: "#FF0000", alpha: 0.5),
+            "dark": .init(hex: "#00FF00", alpha: 1),
         ])
-        #expect(changed.apply(overrides).isEmpty)
+        let changed = try base.applying(overrides)
         let first = proxy(base)
         let second = proxy(changed)
         var environment = EnvironmentValues()

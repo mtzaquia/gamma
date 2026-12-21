@@ -272,18 +272,7 @@ private extension GammaCodeGenerator {
         var diagnostics: [String] = []
         for candidate in documents.dropFirst() {
             let actual = candidate.document.families.mapValues { Set($0.map(\.key)) }
-            var differences: [String] = []
-            for family in Set(expected.keys).union(actual.keys).sorted() {
-                let required = expected[family, default: []]
-                let provided = actual[family, default: []]
-                for (kind, keys) in [
-                    ("missing", required.subtracting(provided)),
-                    ("extra", provided.subtracting(required)),
-                ] where !keys.isEmpty {
-                    let aliases = keys.sorted().map(\.debugDescription).joined(separator: ", ")
-                    differences.append("\(kind) \(family.debugDescription) aliases: \(aliases)")
-                }
-            }
+            let differences = themeContractDifferences(expected: expected, actual: actual)
             guard !differences.isEmpty else { continue }
             diagnostics.append("\(candidate.url.path) differs from \(reference.url.path):")
             diagnostics.append(contentsOf: differences.map { "  - \($0)" })

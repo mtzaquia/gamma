@@ -44,16 +44,16 @@ private func codingPath(_ codingPath: [any CodingKey]) -> String {
     return path.isEmpty ? "<root>" : path
 }
 
-private struct ThemeCodingKey: CodingKey {
-    let stringValue: String
-    let intValue: Int?
+package struct ThemeCodingKey: CodingKey {
+    package let stringValue: String
+    package let intValue: Int?
 
-    init(stringValue: String) {
+    package init(stringValue: String) {
         self.stringValue = stringValue
         intValue = nil
     }
 
-    init?(intValue: Int) {
+    package init?(intValue: Int) {
         stringValue = String(intValue)
         self.intValue = intValue
     }
@@ -378,18 +378,7 @@ package extension RawTheme {
                 kind: "colors",
                 issues: &issues
             )
-            for (mode, value) in color.modes {
-                let path = "colors.\(token).modes.\(mode)"
-                if mode.isEmpty {
-                    issues.append(.init(path: path, message: "mode name must not be empty"))
-                }
-                if value.hex.range(of: "^#[0-9A-Fa-f]{6}$", options: .regularExpression) == nil {
-                    issues.append(.init(path: "\(path).hex", message: "expected a six-digit #RRGGBB value"))
-                }
-                if !value.alpha.isFinite || !(0...1).contains(value.alpha) {
-                    issues.append(.init(path: "\(path).alpha", message: "expected a finite value between 0 and 1"))
-                }
-            }
+            Self.validateModes(color.modes, token: token, issues: &issues)
         }
 
         for (token, font) in fonts {
@@ -401,27 +390,7 @@ package extension RawTheme {
                 kind: "fonts",
                 issues: &issues
             )
-            for (mode, value) in font.modes {
-                let path = "fonts.\(token).modes.\(mode)"
-                if mode.isEmpty {
-                    issues.append(.init(path: path, message: "mode name must not be empty"))
-                }
-                if value.fontName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    issues.append(.init(path: "\(path).fontName", message: "font name must not be empty"))
-                }
-                if !value.fontSize.isFinite || value.fontSize <= 0 {
-                    issues.append(.init(path: "\(path).fontSize", message: "expected a finite value greater than zero"))
-                }
-                if !value.lineHeight.isFinite || value.lineHeight <= 0 {
-                    issues.append(.init(path: "\(path).lineHeight", message: "expected a finite value greater than zero"))
-                }
-                if !value.letterSpacing.isFinite {
-                    issues.append(.init(path: "\(path).letterSpacing", message: "expected a finite value"))
-                }
-                if !RawFont.Mode.TextCase.validRawValues.contains(value.textCase.rawValue) {
-                    issues.append(.init(path: "\(path).textCase", message: "expected ORIGINAL, UPPER, or LOWER"))
-                }
-            }
+            Self.validateModes(font.modes, token: token, issues: &issues)
         }
 
         for (token, unit) in units {
@@ -433,18 +402,67 @@ package extension RawTheme {
                 kind: "units",
                 issues: &issues
             )
-            for (mode, value) in unit.modes {
-                let path = "units.\(token).modes.\(mode)"
-                if mode.isEmpty {
-                    issues.append(.init(path: path, message: "mode name must not be empty"))
-                }
-                if !value.isFinite {
-                    issues.append(.init(path: path, message: "expected a finite numeric value"))
-                }
-            }
+            Self.validateModes(unit.modes, token: token, issues: &issues)
         }
 
         return issues.sortedForDiagnostics()
+    }
+
+    static func validateModes(
+        _ modes: [String: RawColor.Mode], token: String, issues: inout [ThemeValidationIssue]
+    ) {
+        for (mode, value) in modes {
+            let path = "colors.\(token).modes.\(mode)"
+            if mode.isEmpty {
+                issues.append(.init(path: path, message: "mode name must not be empty"))
+            }
+            if value.hex.range(of: "^#[0-9A-Fa-f]{6}$", options: .regularExpression) == nil {
+                issues.append(.init(path: "\(path).hex", message: "expected a six-digit #RRGGBB value"))
+            }
+            if !value.alpha.isFinite || !(0...1).contains(value.alpha) {
+                issues.append(.init(path: "\(path).alpha", message: "expected a finite value between 0 and 1"))
+            }
+        }
+    }
+
+    static func validateModes(
+        _ modes: [String: RawFont.Mode], token: String, issues: inout [ThemeValidationIssue]
+    ) {
+        for (mode, value) in modes {
+            let path = "fonts.\(token).modes.\(mode)"
+            if mode.isEmpty {
+                issues.append(.init(path: path, message: "mode name must not be empty"))
+            }
+            if value.fontName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                issues.append(.init(path: "\(path).fontName", message: "font name must not be empty"))
+            }
+            if !value.fontSize.isFinite || value.fontSize <= 0 {
+                issues.append(.init(path: "\(path).fontSize", message: "expected a finite value greater than zero"))
+            }
+            if !value.lineHeight.isFinite || value.lineHeight <= 0 {
+                issues.append(.init(path: "\(path).lineHeight", message: "expected a finite value greater than zero"))
+            }
+            if !value.letterSpacing.isFinite {
+                issues.append(.init(path: "\(path).letterSpacing", message: "expected a finite value"))
+            }
+            if !RawFont.Mode.TextCase.validRawValues.contains(value.textCase.rawValue) {
+                issues.append(.init(path: "\(path).textCase", message: "expected ORIGINAL, UPPER, or LOWER"))
+            }
+        }
+    }
+
+    static func validateModes(
+        _ modes: [String: RawUnit.Mode], token: String, issues: inout [ThemeValidationIssue]
+    ) {
+        for (mode, value) in modes {
+            let path = "units.\(token).modes.\(mode)"
+            if mode.isEmpty {
+                issues.append(.init(path: path, message: "mode name must not be empty"))
+            }
+            if !value.isFinite {
+                issues.append(.init(path: path, message: "expected a finite numeric value"))
+            }
+        }
     }
 
     private func validateDefaultAlias<Value>(
@@ -518,4 +536,23 @@ package func themeHexDigits(_ value: String, count: Int) -> String? {
           digits.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) })
     else { return nil }
     return digits
+}
+
+/// Compares raw aliases before Swift name normalization, shared by builds and downloads.
+package func themeContractDifferences(
+    expected: [String: Set<String>], actual: [String: Set<String>]
+) -> [String] {
+    var differences: [String] = []
+    for family in Set(expected.keys).union(actual.keys).sorted() {
+        let required = expected[family, default: []]
+        let provided = actual[family, default: []]
+        for (kind, keys) in [
+            ("missing", required.subtracting(provided)),
+            ("extra", provided.subtracting(required)),
+        ] where !keys.isEmpty {
+            let aliases = keys.sorted().map(\.debugDescription).joined(separator: ", ")
+            differences.append("\(kind) \(family.debugDescription) aliases: \(aliases)")
+        }
+    }
+    return differences
 }

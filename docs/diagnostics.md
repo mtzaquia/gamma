@@ -16,6 +16,12 @@ do {
 
 This includes broken defaults, token metadata, empty mode dictionaries, invalid colors, invalid font metrics, unknown text cases, and non-finite units.
 
+## Validate before publication
+
+For [full server themes](tokens.md#server-provided-themes-and-fonts), `try candidate.validate(against: reference)` throws `ThemeValidationError` on an alias or selected-mode mismatch. Inspect `issues` and keep the last valid theme if a refresh fails.
+
+For [scoped overrides](overrides.md), `try parent.applying(changes)` checks the whole batch. A failed batch passed directly to `.themeOverrides(_:)` logs an `[override] rejected` warning and leaves the inherited theme intact.
+
 ## Font registration
 
 `.theme(..., fontURLs:)` checks every supplied local file asynchronously after mounting the content. Unreadable files, missing PostScript names, and Core Text registration errors are collected into one warning and one debug assertion instead of producing a stream of per-file messages. Core Text's already-registered response is treated as success.

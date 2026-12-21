@@ -48,26 +48,26 @@ nonisolated public struct GradientToken: ThemeExtensionToken {
 extension SampleTheme {
     static let campaignOverrides: ThemeOverrides = {
         do {
-            return ThemeOverrides(tokens: [
-                try ThemeTokenOverride(
-                    Theme.Colors.BrandAlias.brandAccent,
-                    modes: [
-                        "day": .init(hex: "#D63F77", alpha: 1),
-                        "night": .init(hex: "#FF82AD", alpha: 1),
-                    ]
-                ),
-                try ThemeTokenOverride(
-                    Theme.Units.RadiusAlias.radiusCard,
-                    modes: ["compact": 8, "regular": 12]
-                ),
-                try ThemeTokenOverride(
-                    Theme.Gradients.BrandAlias.brandHero,
-                    modes: [
-                        "day": GradientToken.Mode(stops: ["brand/accent", "surface/surface"]),
-                        "night": GradientToken.Mode(stops: ["surface/surface", "brand/accent"]),
-                    ]
-                ),
-            ])
+            var overrides = ThemeOverrides()
+            try overrides.set(
+                Theme.Colors.BrandAlias.brandAccent,
+                modes: [
+                    "day": .init(hex: "#D63F77", alpha: 1),
+                    "night": .init(hex: "#FF82AD", alpha: 1),
+                ]
+            )
+            try overrides.set(
+                Theme.Units.RadiusAlias.radiusCard,
+                modes: ["compact": 8, "regular": 12]
+            )
+            try overrides.set(
+                Theme.Gradients.BrandAlias.brandHero,
+                modes: [
+                    "day": GradientToken.Mode(stops: ["brand/accent", "surface/surface"]),
+                    "night": GradientToken.Mode(stops: ["surface/surface", "brand/accent"]),
+                ]
+            )
+            return overrides
         } catch {
             preconditionFailure("Could not create the sample campaign overrides: \(error)")
         }

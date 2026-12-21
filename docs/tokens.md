@@ -189,7 +189,9 @@ Supplied files are first validated independently, so system fonts and faces regi
 
 ### Server-provided themes and fonts
 
-The host app owns transport and storage. Download or retrieve the JSON and font files using the networking and cache policy appropriate for the app, decode the theme, and publish the theme and completed local URLs together:
+The app downloads and caches the JSON and any font files. Keep a bundled theme as the reference for the aliases compiled into the app. A complete event theme can supply its own defaults, token values and logical ID.
+
+This example uses the default resolver and built-in families. Initialize the store with a bundled reference such as `try ThemeResource.app.load()`. The app supplies `ThemeService` and `FontStore`.
 
 ```swift
 struct ActiveTheme {
@@ -200,31 +202,23 @@ struct ActiveTheme {
 @MainActor
 final class AppThemeStore: ObservableObject {
   @Published private(set) var active: ActiveTheme
+  private let reference: RawTheme
 
-  // Inject these using the app's normal dependency system.
-  let themeService: ThemeService
-  let fontStore: FontStore
-
-  init(
-    active: ActiveTheme,
-    themeService: ThemeService,
-    fontStore: FontStore
-  ) {
-    self.active = active
-    self.themeService = themeService
-    self.fontStore = fontStore
+  init(reference: RawTheme) {
+    self.reference = reference
+    active = ActiveTheme(value: reference, fontURLs: [])
   }
 
-  func refresh() async throws {
-    let response = try await themeService.fetchTheme()
-    let theme = try JSONDecoder().decode(
-      RawTheme.self,
-      from: response.themeData
+  func refresh(using service: ThemeService, fonts: FontStore) async throws {
+    let response = try await service.fetchTheme()
+    let theme = try JSONDecoder().decode(RawTheme.self, from: response.themeData)
+    try theme.validate(
+      against: reference,
+      validatesFontAvailability: response.fontFiles.isEmpty
     )
-    let fontURLs = try await fontStore.localURLs(for: response.fontFiles)
-
-    // One publication prevents the new theme rendering before its files exist.
-    active = ActiveTheme(value: theme, fontURLs: fontURLs)
+    let urls = try await fonts.localURLs(for: response.fontFiles)
+    try Task.checkCancellation()
+    active = ActiveTheme(value: theme, fontURLs: urls)
   }
 }
 
@@ -233,20 +227,18 @@ struct AppRoot: View {
 
   var body: some View {
     RootContent()
-      .theme(
-        themes.active.value,
-        modeResolver: AppThemeModeResolver(),
-        fontURLs: themes.active.fontURLs
-      )
+      .theme(themes.active.value, fontURLs: themes.active.fontURLs)
   }
 }
 ```
 
-Gamma owns schema validation, local font registration, and SwiftUI activation. It deliberately does not download fonts, prescribe a cache, or manage loading and failure UI.
+Decoding checks the built-in schema. `validate(against:)` checks the same exact alias sets as the build plugin, excluding assets and illustrations. It also checks selected modes and available font faces. A mismatch throws `ThemeValidationError` before publication. Inspect `issues` for details.
 
-Treat downloaded font files as immutable after passing their URLs to `.theme(...)`. Core Text cannot reliably replace a registered face with another binary using the same PostScript name during one process. A genuinely new face should use a new PostScript name; otherwise activate the update after the next app launch.
+With a custom resolver, pass `modes:` for each distinct selection the UI can use. Include all nonempty custom families in `extensions:` and use the same registrations at installation. Each call checks one selection.
 
-The generated aliases still come from build inputs. A server theme must preserve that compiled alias contract. Schema problems fail decoding, selected-mode problems assert during installation in debug builds, and a missing compiled alias is diagnosed when a view reads it.
+Cancel the previous request when the user changes events, for example with SwiftUI's `.task(id:)`. Use a bundled fallback for a new event until its first valid payload arrives. Refreshing the same event with a new payload updates readers even if the theme ID stays the same.
+
+Defer font availability checks only while new faces await registration. Gamma registers the supplied local URLs asynchronously and checks selected faces after registration. Treat downloaded font files as immutable. Core Text cannot reliably replace a registered face with another binary using the same PostScript name during one process. A new face should use a new PostScript name or wait until the next app launch.
 
 ## Units
 

@@ -40,9 +40,16 @@ let package = Package(
 import Gamma
 
 let themes: [ThemeResource] = [.base, .light, .night]
-let ids = try themes.map { try $0.load(from: .module).id }
-precondition(ids == ["base", "light", "night"])
+let variants = try themes.map { try $0.load(from: .module) }
+precondition(variants.map { $0.id } == ["base", "light", "night"])
 let spacing: Theme.Units.SpacingAlias = .spacingDefault
+var overrides = ThemeOverrides()
+try overrides.set(spacing, modes: ["default": 24])
+for variant in variants {
+    try variant.validate(against: variants[0])
+    let derived = try variant.applying(overrides)
+    precondition(derived != variant)
+}
 print("Loaded all variants", spacing.rawValue)
 ''')
     inputs = [target / "Base.theme.json", themes / "Light.theme.json", themes / "Variants/Night.theme.json"]

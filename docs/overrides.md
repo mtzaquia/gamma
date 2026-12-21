@@ -1,32 +1,34 @@
 # Overrides
 
-Use `WithThemeOverrides` to replace selected token modes inside one view subtree. The installed base theme and resolver stay the same outside that scope. For a theme whose resolver selects `day` and `night` colors:
+Use `.themeOverrides(_:)` to change the tokens read by one subtree. Siblings and ancestors keep their original values. To change the defaults and tokens for a whole event, [validate and install a complete theme](tokens.md#server-provided-themes-and-fonts).
+
+## Build a batch
+
+Prepare a batch outside the view body. Each alias determines the type of its mode values. The last call for a given alias wins.
 
 ```swift
-let campaignOverrides = ThemeOverrides(
-  tokens: [
-    try ThemeTokenOverride(
-      Theme.Colors.BrandAlias.brandAccent,
-      modes: [
-        "day": RawColor.Mode(hex: "#B42318", alpha: 1),
-        "night": RawColor.Mode(hex: "#FDA29B", alpha: 1),
-      ]
-    )
-  ]
-)
-
-WithThemeOverrides(overrides: campaignOverrides) {
-  CampaignView()
-}
+var campaign = ThemeOverrides()
+try campaign.set(.brandAccent, modes: [
+  "day": .init(hex: "#D63F77", alpha: 1),
+  "night": .init(hex: "#FF82AD", alpha: 1),
+])
+try campaign.set(.radiusCard, modes: ["compact": 8, "regular": 12])
 ```
 
-Every view below `WithThemeOverrides` resolves `brand/accent` from the replacement modes. Siblings and ancestors continue to use the base theme.
+Pass the batch to the view that contains the affected readers.
 
-## Override fonts and units
+```swift
+CampaignView()
+  .themeOverrides(campaign)
+```
 
-`ThemeTokenOverride` infers the mode payload from the alias family. A color alias only accepts `RawColor.Mode`, a font alias accepts `RawFont.Mode`, and a unit alias accepts numeric unit modes. This keeps handwritten keys type-safe while preserving the backend's string-keyed JSON format.
+Each replacement preserves the token's name, group and description. Supply every mode inherited from the parent, including modes a descendant might select after a size class or appearance change. A nested batch must also cover any modes its parent added.
 
-The same scope can replace colors, fonts, units, and registered extension families together. `RawFont.Mode` is designed to be decoded with the rest of an override payload.
+The modifier changes token reads. It leaves inherited text styling in place. If an override needs a custom font, supply the local file through the root `.theme(..., fontURLs:)` or register it before showing the override.
+
+## Decode a batch
+
+The wire format uses family, alias and mode keys. Omitted tokens keep their inherited values. This example replaces a font and a radius together.
 
 ```json
 {
@@ -59,75 +61,30 @@ The same scope can replace colors, fonts, units, and registered extension famili
 ```
 
 ```swift
-let overrides = try JSONDecoder().decode(
-  ThemeOverrides.self,
-  from: overrideData
-)
-
-WithThemeOverrides(overrides: overrides) {
-  CampaignView()
-}
+var campaign = try JSONDecoder().decode(ThemeOverrides.self, from: data)
 ```
-
-Decoded override documents may include any built-in or registered extension family. Omitted families have no replacements.
 
 ## Override an extension token
 
-Custom mode payloads remain app-owned. When the mode is `Encodable`, the same typed entry API checks both its alias and replacement value:
+Register the [custom family](theme-extensions.md) at installation. Swift replacements require an `Encodable` mode. Gamma snapshots those values as JSON and checks them against the registered token type when applying the batch.
 
 ```swift
-let gradientOverrides = ThemeOverrides(
-  tokens: [
-    try ThemeTokenOverride(
-      Theme.Gradients.BrandAlias.brandHero,
-      modes: [
-        "day": GradientToken.Mode(
-          stops: ["surface/background", "brand/accent"]
-        ),
-        "night": GradientToken.Mode(
-          stops: ["brand/accent", "surface/background"]
-        )
-      ]
-    )
-  ]
-)
-
-WithThemeOverrides(overrides: gradientOverrides) {
-  HeroBanner()
-}
+try campaign.set(Theme.Gradients.BrandAlias.brandHero, modes: [
+  "day": GradientToken.Mode(stops: ["surface/background", "brand/accent"]),
+  "night": GradientToken.Mode(stops: ["brand/accent", "surface/background"]),
+])
 ```
 
-The equivalent backend payload keeps the generated token keys as strings:
+## Handle a rejected batch
 
-```json
-{
-  "gradients": {
-    "brand/hero": {
-      "day": { "stops": ["surface/background", "brand/accent"] },
-      "night": { "stops": ["brand/accent", "surface/background"] }
-    }
-  }
-}
+A missing token, invalid metric, incomplete mode dictionary or unregistered family rejects the whole batch. The view modifier logs a warning and shows the inherited theme. To keep the last valid batch on a failed refresh, check the candidate before updating your state.
+
+```swift
+let candidate = try JSONDecoder().decode(ThemeOverrides.self, from: data)
+_ = try parent.applying(candidate, extensions: [Theme.Gradients.self])
+activeOverrides = candidate
 ```
 
-Gamma replaces the `modes` object on the existing extension token, then validates it through the registered extension's concrete `Token` type and selected mode.
+`applying(_:extensions:)` returns a derived `RawTheme` or throws `ThemeValidationError`. The parent remains unchanged. Readers still check selected modes and font availability in their own environment.
 
-Overrides carry token values only. If an overridden font mode names a custom face, make that file available through the root `.theme(..., fontURLs:)` call or register it in the app before presenting the override. `WithThemeOverrides` does not download or register fonts.
-
-## Replacement semantics
-
-An override replaces the complete mode dictionary for one token; it does not merge individual modes into the base token. Include every mode that the active resolver may select.
-
-This makes an override self-contained and prevents an old base value from unexpectedly filling part of a remotely supplied treatment.
-
-Overrides must reference families and tokens that already exist in the base theme. They cannot introduce new aliases because generated source and component code would not know those aliases.
-
-Replacing a `ThemeOverrides` value with newly decoded server data updates the transformed environment immediately. The app remains responsible for fetching that data and publishing the replacement value.
-
-## Validation and caching
-
-Gamma validates the transformed theme against the active resolver. Missing tokens or selected modes produce one consolidated diagnostic for that override state.
-
-Built-in token reads use the effective values in the current scope. Nested overrides contribute to the identity Gamma uses for validation and cached custom payloads. See [Token caching](modes.md#token-caching) for details.
-
-Next: [Diagnostics](diagnostics.md)
+Next: [Diagnostics](diagnostics.md) · [Token caching](modes.md#token-caching)

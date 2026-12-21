@@ -147,6 +147,43 @@ struct ThemeResourceModifierTests {
         #expect(observations.allSatisfy { $0.unit == 36 })
     }
 
+    @Test("A scoped override follows same-ID event changes and rejects a bad batch without tearing down state")
+    func remoteEventScope() throws {
+        let baseline = try ThemeResource(fileName: "Modifier.theme.json").load(from: .module)
+        let url = try #require(Bundle.module.url(forResource: "Modifier.theme", withExtension: "json"))
+        let source = try String(contentsOf: url, encoding: .utf8)
+        let replacement = source.replacingOccurrences(of: #""default": 12"#, with: #""default": 42"#)
+        let event = try JSONDecoder().decode(RawTheme.self, from: Data(replacement.utf8))
+        try event.validate(against: baseline)
+        #expect(event.id == baseline.id)
+        var patch = ThemeOverrides()
+        try patch.set(Theme.Alias<Theme.Colors>(rawValue: "content/text"), modes: [
+            "light": .init(hex: "#000000", alpha: 0.5),
+            "dark": .init(hex: "#FFFFFF", alpha: 0.5),
+        ])
+        var observations: [ResourceObservation] = []
+        func root(_ theme: RawTheme, _ changes: ThemeOverrides) -> some View {
+            ResourceUnitProbe { observations.append($0) }.themeOverrides(changes).theme(theme)
+        }
+        let controller = UIHostingController(rootView: root(baseline, patch))
+        let window = makeWindow(controller: controller)
+        defer { window.isHidden = true }
+        #expect(observations.last?.unit == 12)
+        #expect(observations.last?.colorAlpha == 0.5)
+        controller.rootView = root(event, patch)
+        controller.view.setNeedsLayout()
+        window.layoutIfNeeded()
+        #expect(observations.last?.unit == 42)
+        #expect(observations.last?.colorAlpha == 0.5)
+        try patch.set(Theme.Alias<Theme.Units>(rawValue: "spacing/unknown"), modes: ["default": 99])
+        controller.rootView = root(event, patch)
+        controller.view.setNeedsLayout()
+        window.layoutIfNeeded()
+        #expect(observations.last?.unit == 42)
+        #expect(observations.last?.colorAlpha == 1)
+        #expect(Set(observations.map(\.identity)).count == 1)
+    }
+
     @Test("Resource and policy replacements activate in the same update and preserve state")
     func resourceReplacementInstallsPolicyImmediately() throws {
         ThemeResourceCache.removeAll()
@@ -304,7 +341,7 @@ private typealias ResourceUnitAlias = Theme.Alias<ResourceUnitGroup>
 private struct ResourceUnitProbe: View {
     @ThemeReader private var theme
     @State private var identity = UUID()
-    @Environment(\.theme) private var rawTheme
+    @Environment(\.theme) private var rawTheme: RawTheme
     @Environment(\.themeFontRegistration) private var registration
 
     var renderPass = 0

@@ -156,13 +156,14 @@ struct ThemeModeResolverTests {
         let theme = try JSONDecoder().decode(RawTheme.self, from: Data(Self.themeJSON.utf8))
         var compact: CGFloat?
         var regular: CGFloat?
+        var overrides = ThemeOverrides()
+        try overrides.set(Theme.Alias<Theme.Units>(rawValue: "spacing/default"), modes: ["compact": 10, "regular": 31])
         let view = VStack {
             UnitProbe { compact = $0 }
                 .environment(\.horizontalSizeClass, .compact)
-            WithThemeOverrides(overrides: ThemeOverrides()) {
-                UnitProbe { regular = $0 }
-            }
-            .environment(\.horizontalSizeClass, .regular)
+            UnitProbe { regular = $0 }
+                .environment(\.horizontalSizeClass, .regular)
+                .themeOverrides(overrides)
         }
         .theme(theme, modeResolver: ResponsiveModeResolver())
         .environment(\.horizontalSizeClass, .compact)
@@ -172,7 +173,7 @@ struct ThemeModeResolverTests {
         defer { window.isHidden = true }
         window.layoutIfNeeded()
         #expect(compact == 12)
-        #expect(regular == 24)
+        #expect(regular == 31)
     }
 
     private static let themeJSON = """

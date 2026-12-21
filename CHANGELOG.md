@@ -34,6 +34,21 @@ AppRoot()
 
 See [Mode resolution](docs/modes.md) and [Theme extensions](docs/theme-extensions.md) for complete examples.
 
+## Overrides and downloaded themes
+
+Replace `ThemeOverrides(tokens:)` and `ThemeTokenOverride` with a mutable batch. Replace `WithThemeOverrides` with the view modifier. For alias group errors, catch `ThemeValidationError` in place of `ThemeTokenOverrideError`.
+
+```swift
+var campaign = ThemeOverrides()
+try campaign.set(.radiusCard, modes: ["compact": 8, "regular": 12])
+
+CampaignCard().themeOverrides(campaign)
+```
+
+The [override JSON format](docs/overrides.md) stays the same. Each replacement must cover every inherited mode. Invalid replacements reject the entire batch and leave the parent intact. Use `try parent.applying(campaign)` to handle rejection explicitly.
+
+For [complete server themes](docs/tokens.md#server-provided-themes-and-fonts), call `try candidate.validate(against: bundledTheme)` before publishing. This checks exact alias compatibility, selected modes and font availability. Pass custom selections and registered families when applicable.
+
 ## Code generation
 
 Gamma 3 removes `GammaGeneratePlugin` and the `swift package generate-gamma` command. Choose one of these paths for each target.

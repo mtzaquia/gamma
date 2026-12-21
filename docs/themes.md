@@ -17,7 +17,7 @@ Each successfully decoded payload receives a separate runtime identity. Replacin
 
 Bundled and server-provided themes use the same `RawTheme` format. `.theme(.app)` loads a generated bundled resource once per resource-and-bundle pair and reuses that decoded identity across SwiftUI body evaluations. The app may decode downloaded JSON away from the main actor, then install the resulting value with `.theme(...)`. If the payload references custom faces, download them separately and supply their local file URLs through `fontURLs:`; the theme's `fontName` values remain the authoritative PostScript names.
 
-The build generator checks alias compatibility only among the `*.theme.json` files included in its inputs. A runtime-only server theme must preserve the alias keys compiled into the app. Gamma validates its schema and selected modes immediately, while a missing generated alias that is not referenced by the theme defaults is diagnosed when the app resolves that alias.
+The build plugin compares the aliases of all bundled variants. For a downloaded theme, call `try candidate.validate(against: reference)` with a bundled reference before installation. This catches missing and extra aliases even when the defaults still resolve. See [Server-provided themes and fonts](tokens.md#server-provided-themes-and-fonts) for custom selections and font registration.
 
 ## Defaults
 

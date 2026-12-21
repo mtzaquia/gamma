@@ -182,6 +182,30 @@ struct ThemeExtensionTests {
         #expect(Set([modes, copy]).count == 2)
     }
 
+    @Test("Downloaded custom families require registration and their concrete payloads")
+    func remoteCustomFamily() throws {
+        let reference = try decode(Self.themeJSON)
+        var modes = ThemeModes()
+        modes[Theme.TestGradients.self] = "light"
+        let event = try decode(Self.themeJSON.replacingOccurrences(of: "color/start", with: "color/promo"))
+        try event.validate(against: reference, modes: modes, extensions: [Theme.TestGradients.self])
+        #expect(throws: ThemeValidationError.self) { try event.validate(against: reference, modes: modes) }
+        let invalid = try decode(Self.themeJSON.replacingOccurrences(of: #""stops""#, with: #""values""#))
+        #expect(throws: ThemeValidationError.self) {
+            try invalid.validate(against: reference, modes: modes, extensions: [Theme.TestGradients.self])
+        }
+        let json = #"{"gradients":{"brand/hero":{"light":{"stops":[1]},"dark":{"stops":[]}}}}"#
+        let changes = try JSONDecoder().decode(ThemeOverrides.self, from: Data(json.utf8))
+        #expect(throws: ThemeValidationError.self) {
+            try event.applying(changes, extensions: [Theme.TestGradients.self])
+        }
+        let valid = json.replacingOccurrences(of: "[1]", with: #"["updated"]"#)
+        let patch = try JSONDecoder().decode(ThemeOverrides.self, from: Data(valid.utf8))
+        let derived = try event.applying(patch, extensions: [Theme.TestGradients.self])
+        let tokens = try ThemeExtensionTokenCache.tokens(for: Theme.TestGradients.self, in: derived)
+        #expect(tokens?["brand/hero"]?.modes["light"]?.stops == ["updated"])
+    }
+
     @Test("Extension overrides replace modes and invalidate cached token data")
     func extensionOverridesReplaceModes() throws {
         var theme = try decode(Self.themeJSON)
@@ -191,17 +215,16 @@ struct ThemeExtensionTests {
         )
         #expect(original?["brand/hero"]?.modes["light"]?.stops == ["color/start", "color/end"])
 
-        let overrides = ThemeOverrides(tokens: [
-            try ThemeTokenOverride(
-                Theme.TestGradients.BrandAlias.brandHero,
-                modes: [
-                    "light": TestGradientToken.Mode(stops: ["brand/start", "brand/end"]),
-                    "dark": TestGradientToken.Mode(stops: ["brand/end", "brand/start"]),
-                ]
-            ),
-        ])
+        var overrides = ThemeOverrides()
+        try overrides.set(
+            Theme.TestGradients.BrandAlias.brandHero,
+            modes: [
+                "light": TestGradientToken.Mode(stops: ["brand/start", "brand/end"]),
+                "dark": TestGradientToken.Mode(stops: ["brand/end", "brand/start"]),
+            ]
+        )
 
-        #expect(theme.apply(overrides).isEmpty)
+        theme = try theme.applying(overrides, extensions: [Theme.TestGradients.self])
         let replaced = try ThemeExtensionTokenCache.tokens(
             for: Theme.TestGradients.self,
             in: theme

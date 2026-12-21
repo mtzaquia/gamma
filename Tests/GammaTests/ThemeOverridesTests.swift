@@ -20,108 +20,101 @@
 //  SOFTWARE.
 //
 
-#if canImport(UIKit)
 import Foundation
 import Testing
 @testable import Gamma
 
 @Suite("Raw theme overrides")
 struct ThemeOverridesTests {
-    @Test("Nested identity includes its parent override")
-    func nestedIdentityIncludesParentOverride() throws {
-        let firstParent = ThemeOverrides(
-            tokens: [try ThemeTokenOverride(.spacingDefault, modes: ["default": 12])]
-        )
-        let secondParent = ThemeOverrides(
-            tokens: [try ThemeTokenOverride(.spacingDefault, modes: ["default": 24])]
-        )
-        let inner = ThemeOverrides(
-            tokens: [try ThemeTokenOverride(
-                .surfaceBackground,
-                modes: ["light": .init(hex: "#FFFFFF", alpha: 1)]
-            )]
-        )
-
-        let firstParentHash = firstParent.combinedHash(with: 0)
-        let secondParentHash = secondParent.combinedHash(with: 0)
-        let firstNestedHash = inner.combinedHash(with: firstParentHash)
-        let secondNestedHash = inner.combinedHash(with: secondParentHash)
-
-        #expect(firstNestedHash != secondNestedHash)
+    private func base() throws -> RawTheme {
+        try ThemeResource(fileName: "Modifier.theme.json").load(from: .module)
     }
 
-    @Test("Override identity is stable for the same scope chain")
-    func overrideIdentityIsStableForSameScopeChain() throws {
-        let parent = ThemeOverrides(
-            tokens: [try ThemeTokenOverride(.spacingDefault, modes: ["default": 12])]
-        )
-        let inner = ThemeOverrides(
-            tokens: [try ThemeTokenOverride(
-                .surfaceBackground,
-                modes: ["light": .init(hex: "#FFFFFF", alpha: 1)]
-            )]
-        )
-
-        let first = inner.combinedHash(with: parent.combinedHash(with: 0))
-        let second = inner.combinedHash(with: parent.combinedHash(with: 0))
-
-        #expect(first == second)
+    private func spacing(_ value: CGFloat) throws -> ThemeOverrides {
+        var result = ThemeOverrides()
+        try result.set(.spacingDefault, modes: ["default": value])
+        return result
     }
 
-    @Test("Override identity preserves scope order")
-    func overrideIdentityPreservesScopeOrder() throws {
-        let outer = ThemeOverrides(
-            tokens: [try ThemeTokenOverride(.spacingDefault, modes: ["default": 12])]
-        )
-        let inner = ThemeOverrides(
-            tokens: [try ThemeTokenOverride(
-                .surfaceBackground,
-                modes: ["light": .init(hex: "#FFFFFF", alpha: 1)]
-            )]
-        )
-
-        let outerThenInner = inner.combinedHash(with: outer.combinedHash(with: 0))
-        let innerThenOuter = outer.combinedHash(with: inner.combinedHash(with: 0))
-
-        #expect(outerThenInner != innerThenOuter)
+    @Test("Scopes compose in order, never mutate siblings and have stable identity")
+    func nestedOverrides() throws {
+        let theme = try base()
+        let first = try spacing(14)
+        let second = try spacing(16)
+        let parent = try theme.applying(first)
+        let nested = try parent.applying(second)
+        #expect(try theme.applying(.init()) == theme)
+        #expect(try theme.applying(first).applying(second) == nested)
+        #expect(try theme.applying(second).applying(first) != nested)
+        #expect(try theme.applying(spacing(8)).applying(second) != nested)
+        #expect(nested.units["spacing/default"]?.modes["default"] == 16)
+        #expect(parent.units["spacing/default"]?.modes["default"] == 14)
+        #expect(theme.units["spacing/default"]?.modes["default"] == 12)
     }
 
-    @Test("Programmatic overrides retain the alias family and token key")
-    func programmaticOverridesAreTyped() throws {
-        let overrides = ThemeOverrides(tokens: [
-            try ThemeTokenOverride(.surfaceBackground, modes: [
-                "light": .init(hex: "#FFFFFF", alpha: 1),
-            ]),
-            try ThemeTokenOverride(.spacingDefault, modes: ["default": 16]),
-        ])
-
-        #expect(Set(overrides.tokens(for: Theme.Colors.key).keys) == ["surface/background"])
-        #expect(Set(overrides.tokens(for: Theme.Units.key).keys) == ["spacing/default"])
+    @Test("Repeated typed replacements match the wire format")
+    func wireFormat() throws {
+        var changes = try spacing(10)
+        try changes.set(.spacingDefault, modes: ["default": 32])
+        let data = Data(#"{"units":{"spacing/default":{"default":32}}}"#.utf8)
+        #expect(try changes == JSONDecoder().decode(ThemeOverrides.self, from: data))
     }
 
-    @Test("Programmatic overrides reject raw keys outside their alias group")
-    func programmaticOverridesRejectAliasGroupMismatch() {
-        let alias = Theme.Alias<OverrideSurfaceGroup>(rawValue: "brand/accent")
-
-        #expect(throws: ThemeTokenOverrideError.aliasGroupMismatch(
-            alias: "brand/accent",
-            expectedGroup: "surface"
-        )) {
-            try ThemeTokenOverride(alias, modes: [
-                "light": RawColor.Mode(hex: "#FFFFFF", alpha: 1),
-            ])
+    @Test("Invalid modes and missing tokens reject the entire batch in all builds")
+    func rejectBatch() throws {
+        let theme = try base()
+        for json in [
+            #"{"units":{"spacing/default":{"default":99}},"fonts":{"typography/body":{"default":{"fontSize":-9,"lineHeight":-8,"fontName":"Helvetica","letterSpacing":0,"textCase":"ORIGINAL"}}}}"#,
+            #"{"units":{"spacing/default":{"default":99},"spacing/gone":{"default":1}}}"#,
+            ##"{"colors":{"content/text":{"light":{"hex":"#AAAAAA","alpha":1}}}}"##,
+            ##"{"colors":{"content/text":{"light":{"hex":"#AAAAAA","alpha":2},"dark":{"hex":"#EEFFFF","alpha":1}}}}"##,
+            #"{"units":{"spacing/default":{}}}"#,
+            #"{"gradients":{"brand/hero":{"light":5}}}"#,
+        ] {
+            let changes = try JSONDecoder().decode(ThemeOverrides.self, from: Data(json.utf8))
+            #expect(throws: ThemeValidationError.self) { try theme.applying(changes) }
         }
+        #expect(theme.units["spacing/default"]?.modes["default"] == 12)
     }
 
-    @Test("Decoded overrides preserve consumer-defined family keys")
-    func decodedOverridesPreserveExtensionFamilies() throws {
-        let overrides = try JSONDecoder().decode(
-            ThemeOverrides.self,
-            from: Data(#"{"gradients":{"brand/hero":{"day":{"stops":["brand/start","brand/end"]}}}}"#.utf8)
-        )
+    @Test("Alias group is checked before modifying the batch")
+    func rejectGroup() throws {
+        let alias = Theme.Alias<OverrideSurfaceGroup>(rawValue: "brand/accent")
+        var changes = ThemeOverrides()
+        #expect(throws: ThemeValidationError.self) {
+            try changes.set(alias, modes: ["light": RawColor.Mode(hex: "#FFFFFF", alpha: 1)])
+        }
+        #expect(changes == ThemeOverrides())
+    }
 
-        #expect(Set(overrides.tokens(for: "gradients").keys) == ["brand/hero"])
-        #expect(overrides.extensionTokenCount == 1)
+    @Test("A same-ID event replaces a full theme only after compatible data arrives")
+    func events() async throws {
+        let reference = try base()
+        let url = try #require(Bundle.module.url(forResource: "Modifier.theme", withExtension: "json"))
+        let source = try String(contentsOf: url, encoding: .utf8)
+        let data = Data(source.replacingOccurrences(of: #""default": 12"#, with: #""default": 42"#).utf8)
+        let downloaded = try await Task.detached {
+            let theme = try JSONDecoder().decode(RawTheme.self, from: data)
+            try theme.validate(against: reference)
+            return theme
+        }.value
+        #expect(downloaded.id == reference.id)
+        #expect(downloaded != reference)
+        #expect(downloaded.units["spacing/default"]?.modes["default"] == 42)
+        #expect(throws: ThemeValidationError.self) {
+            try downloaded.validate(against: reference, modes: .init(units: "regular"))
+        }
+        let drifted = source.replacingOccurrences(of: "spacing/default", with: "spacing/other")
+        let incompatible = try JSONDecoder().decode(RawTheme.self, from: Data(drifted.utf8))
+        do {
+            try incompatible.validate(against: reference)
+            Issue.record("Accepted alias drift")
+        } catch let error as ThemeValidationError {
+            #expect(error.description.contains("spacing/default"))
+            #expect(error.description.contains("spacing/other"))
+        }
+        let broken = source.replacingOccurrences(of: #""lineHeight": 20"#, with: #""lineHeight": -8"#)
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(RawTheme.self, from: Data(broken.utf8)) }
     }
 
     @Test("Override diagnostics count extension tokens without exposing payloads")
@@ -175,4 +168,3 @@ private extension Theme.Alias where Scope == OverrideSurfaceGroup {
 private extension Theme.Alias where Scope == OverrideSpacingGroup {
     static var spacingDefault: Self { Self(rawValue: "spacing/default") }
 }
-#endif
