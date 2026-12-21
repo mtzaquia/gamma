@@ -49,7 +49,6 @@ private struct SampleRootView: View {
         .theme(
             .sampleTheme,
             modeResolver: SampleThemeModeResolver(),
-            extensions: [Theme.Gradients.self],
             fontURLs: SampleTheme.fontURLs
         )
         .transaction { transaction in

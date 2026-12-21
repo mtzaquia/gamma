@@ -1,6 +1,6 @@
 # Theme extensions
 
-Built-in and custom families share the `ThemeTokenFamily` protocol. Conform your own families to `ThemeExtension`, which adds support for selecting one mode by name and resolving its payload through `ThemeProxy.resolve(_:)`. Your app defines the payload and how to render it.
+A family such as `gradients` gives a group of tokens the same Swift value type. Gamma handles the token names, groups and modes. The app supplies the value for one mode, selects a mode in its resolver and decides how to render the result.
 
 ## Define the JSON family
 
@@ -24,126 +24,56 @@ Mode names and payloads belong to the app. A family may use appearance variants,
 
 ## Generated API
 
-For every non-empty custom family in a build input, Gamma generates a family marker plus one typed alias scope for each non-empty token group:
+The build plugin and CLI generate `Theme.Gradients: ThemeExtension` for the nonempty `gradients` dictionary. Add the nested `Value` in the same target as the generated code. In an app that uses main actor isolation by default, mark the value type `nonisolated` so decoding can run off the main actor.
 
 ```swift
-public extension Theme {
-  nonisolated enum Gradients: Sendable {
-    nonisolated public static let key = "gradients"
-  }
-}
-
-public extension Theme.Alias where Scope == Theme.Gradients {
-  @_disfavoredOverload
-  static var brandHero: Self {
-    Self(rawValue: "brand/hero")
-  }
-}
-
 public extension Theme.Gradients {
-  nonisolated enum BrandGroup: ThemeTokenGroup {
-    public typealias Family = Theme.Gradients
-    nonisolated public static let name = "brand"
-  }
-
-  typealias BrandAlias = Theme.Alias<BrandGroup>
-}
-
-public extension Theme.Alias where Scope == Theme.Gradients.BrandGroup {
-  static var brandHero: Self {
-    Self(rawValue: "brand/hero")
+  nonisolated struct Value: Codable, Sendable {
+    public let stops: [Theme.Alias<Theme.Colors>]
   }
 }
 ```
 
-Accessor and group names may repeat across families because each family owns its namespace. A `Brand` gradient group and a `Brand` color group therefore generate `Theme.Gradients.BrandAlias` and `Theme.Colors.BrandAlias` without colliding.
+Each stop decodes from its existing JSON string. Swift code can use generated colour aliases to construct values. Add a public initializer if another module needs to construct the value directly.
 
-Grouped tokens receive accessors on both the family scope and their generated group alias. Use `Theme.Alias<Theme.Gradients>` to compose tokens across gradient groups and `Theme.Gradients.BrandAlias` to restrict a component parameter to brand gradients. Both forms are accepted by `ThemeProxy.resolve(_:)` and app-owned helpers constrained to the `Theme.Gradients` family.
-
-Tokens whose `group` is empty receive only a family-scoped accessor on `Theme.Alias<Theme.Gradients>`.
-
-The roots `id`, `defaults`, `colors`, `fonts`, `units`, `assets`, and `illustrations` are reserved. Empty custom dictionaries do not generate declarations. Multiple theme variants in one target must expose the same non-empty custom families and token keys.
-
-## Define the payload
-
-The generator cannot infer the Swift representation of a mode payload. Define it by conforming a token type to `ThemeExtensionToken`, then connect that type to the generated marker:
+For a scalar family, or to reuse a model, a type alias is enough. For example, a `motion` family whose modes are numbers can use the following declaration.
 
 ```swift
-nonisolated public struct GradientToken: ThemeExtensionToken {
-  nonisolated public struct Mode: Codable, Hashable, Sendable {
-    public let stops: [String]
-
-    public init(stops: [String]) {
-      self.stops = stops
-    }
-  }
-
-  public let name: String
-  public let group: String
-  public let modes: [String: Mode]
-}
-
-extension Theme.Gradients: ThemeExtension {
-  public typealias Token = GradientToken
+public extension Theme.Motion {
+  typealias Value = Double
 }
 ```
 
-Mark the token type, its protocol-witness properties, and the `Token` typealias public because they satisfy requirements on that public family. A public mode initializer is also needed when other source files construct values by hand. In a main-actor-by-default target, declare the token and mode types `nonisolated` so `Codable` synthesis remains available. `Encodable` is only required when the app constructs typed overrides for this family; decoding and resolution require `Decodable`.
+A value must conform to `Decodable` and `Sendable`. Add `Encodable` when constructing typed overrides. Use value types or immutable references. Readers share the decoded family, including any class instances in the values.
 
-The generated group needs a family that conforms to `ThemeTokenFamily`. Add the `ThemeExtension` conformance in the same target as the generated code.
+The generator creates `Theme.Alias<Theme.Gradients>` accessors for the entire family and a narrower type such as `Theme.Gradients.BrandAlias` for each nonempty group. An ungrouped token has only a family accessor. Multiple bundled variants must expose the same families and aliases. The roots `id`, `defaults`, `colors`, `fonts`, `units`, `assets` and `illustrations` are reserved.
 
 ## Select a mode
 
-Start with the standard built-in selections and use the family type to set the custom mode.
+Assign a mode on `ThemeModes` to select the family for validation, resolution and overrides. Assigning `nil` removes the selection.
 
 ```swift
-struct AppThemeModeResolver: ThemeModeResolving {
+struct AppModes: ThemeModeResolving {
   func modes(for context: ThemeModeContext) -> ThemeModes {
     var modes = ThemeModes()
     modes[Theme.Gradients.self] = context.colorScheme == .dark ? "night" : "day"
     return modes
   }
 }
+
+AppRoot().theme(.app, modeResolver: AppModes())
 ```
-
-Reading the subscript returns the selected name or `nil`. Assigning `nil` removes the selection. Selections are independent for each family type, even if two families use the same JSON key.
-
-## Register the family
-
-Register each family alongside the resolver so Gamma can report a missing selection.
-
-```swift
-AppRoot()
-  .theme(
-    .app,
-    modeResolver: AppThemeModeResolver(),
-    extensions: [Theme.Gradients.self]
-  )
-```
-
-The overloads that use `DefaultThemeModeResolver` do not accept registrations because the standard resolver has no custom family selections.
 
 ## Resolve the selected payload
 
-`ThemeProxy.resolve(_:)` returns the family-specific `Token.Mode`. Keep the app-owned proxy method focused on conversion and fallback:
+`theme.resolve(.brandHero)` returns a `Theme.Gradients.Value?` when the alias is unambiguous. Keep rendering and fallback choices in the app. Give the helper a concrete family parameter so dot completion at `theme.gradient(.)` offers gradient tokens across all groups, even when another family uses the same token names.
 
 ```swift
-public extension ThemeProxy {
-  func gradient<Scope: ThemeAliasScope>(
-    _ alias: Theme.Alias<Scope>
-  ) -> LinearGradient where Scope.Family == Theme.Gradients {
-    guard let mode = resolve(alias) else {
-      return LinearGradient(
-        colors: [.clear],
-        startPoint: .top,
-        endPoint: .bottom
-      )
-    }
-
+extension ThemeProxy {
+  func gradient(_ alias: Theme.Alias<Theme.Gradients>) -> LinearGradient {
+    let stops = resolve(alias)?.stops ?? []
     return LinearGradient(
-      colors: mode.stops.map {
-        color(Theme.Alias<Theme.Colors>(rawValue: $0))
-      },
+      colors: stops.isEmpty ? [.clear] : stops.map(color),
       startPoint: .top,
       endPoint: .bottom
     )
@@ -151,54 +81,45 @@ public extension ThemeProxy {
 }
 ```
 
-Keep an app-owned helper generic over its alias scope and constrain only the
-family. That accepts either a family alias or any generated group alias while
-`ThemeProxy.resolve(_:)` supplies the selected mode payload:
-
-```swift
-let familyAlias = Theme.Alias<Theme.Gradients>(rawValue: "background")
-let brandAlias: Theme.Gradients.BrandAlias = .brandHero
-
-theme.gradient(familyAlias) // accepted by the generic family resolver
-theme.gradient(brandAlias)  // also accepted
-```
-
-A component that only permits brand gradients should still use the narrower
-type at its own boundary:
-
-```swift
-struct HeroBackground: View {
-  let gradient: Theme.Gradients.BrandAlias
-}
-```
-
-Views now use the custom family like a built-in one:
-
 ```swift
 @ThemeReader private var theme
 
 var body: some View {
-  Rectangle()
-    .fill(theme.gradient(.brandHero))
+  Rectangle().fill(theme.gradient(.brandHero))
 }
 ```
 
+For a component limited to brand gradients, use `Theme.Gradients.BrandAlias` as its parameter. Pass an already typed group alias directly to `theme.resolve(_:)`. The family and group alias types are distinct, even though both expose `.brandHero`.
+
+A generic helper taking `Theme.Alias<Scope>` with `where Scope.Family == Theme.Gradients` accepts both types and rejects other families at compile time. SourceKit can still suggest unrelated tokens for that signature.
+
 ## Validation and failures
 
-During installation, Gamma leaves unregistered top-level keys opaque. Registering a family adds the following checks.
+An installed theme checks the selected families. A missing selection at a read, unavailable token, missing mode or undecodable payload produces a warning and `nil`. A malformed sibling does not prevent reading another valid token.
 
-- the root key exists and holds a keyed token dictionary;
-- aliases and names are non-empty;
-- grouped aliases are exactly `<group>/<name>`, with the first component matching `group`;
-- every token contains string `name` and `group` fields plus a non-empty `modes` dictionary;
-- the full dictionary decodes as the family's concrete token type;
-- the resolver selects a non-empty mode for the family;
-- every token contains that selected mode.
+For a [full download](tokens.md#server-provided-themes-and-fonts), include every nonempty custom family in every selection. Gamma checks the complete alias contract, token metadata, all mode payloads and coverage of the selected mode names before returning a theme.
 
-Installation failures appear in a consolidated warning. In both Debug and Release, `ThemeProxy.resolve(_:)` returns `nil` for a missing selection, token, mode, or invalid payload. The app supplies the fallback in its proxy method.
+```swift
+var day = ThemeModes()
+day[Theme.Gradients.self] = "day"
+var night = day
+night[Theme.Gradients.self] = "night"
+active = try reference.decodeVariant(from: data, modes: [day, night])
+```
+
+A missing family, missing selection or malformed value rejects the entire download. Gamma checks whether the payload decodes as `Value`. Domain rules such as a minimum number of stops belong in your value’s decoder. An alias decodes as a string, so matching each stop to a real colour token requires an app check.
 
 ## Runtime-only families
 
-Generated aliases come from build inputs. If a family exists only at runtime, declare its marker, aliases and `ThemeExtension` conformance manually. To use [full theme validation](tokens.md#server-provided-themes-and-fonts), include the family's aliases in your reference theme and pass its type in `extensions:`. The comparison rejects additional aliases and unregistered nonempty families.
+For a family without generated declarations, define the key and value type directly.
 
-Next: [Theme format](themes.md) · [Mode resolution](modes.md) · [Using tokens](tokens.md)
+```swift
+nonisolated enum Durations: ThemeExtension {
+  static let key = "durations"
+  typealias Value = Double
+}
+```
+
+Use `modes[Durations.self]` and `Theme.Alias<Durations>(rawValue: "fade")`. Full downloads still require the same aliases in the reference theme.
+
+Next [Theme format](themes.md) · [Mode resolution](modes.md) · [Using tokens](tokens.md)

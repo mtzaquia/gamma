@@ -272,15 +272,9 @@ private struct ExtensionModeResolver: ThemeModeResolving {
 }
 
 nonisolated private enum TestMotion: ThemeExtension {
-    typealias Token = TestMotionToken
+    typealias Value = String
 
     static let key = "motion"
-}
-
-nonisolated private struct TestMotionToken: ThemeExtensionToken {
-    let name: String
-    let group: String
-    let modes: [String: String]
 }
 
 #if canImport(UIKit)

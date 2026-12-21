@@ -231,9 +231,9 @@ struct AppRoot: View {
 }
 ```
 
-`decodeVariant(from:)` checks the JSON, built-in schema, exact alias sets, selected modes, registered custom families and available font faces. As with the build plugin, the alias comparison excludes assets and illustrations. A rejected download throws `ThemeValidationError` before the assignment to `active`. Inspect `issues` for details. For an already decoded value, `try candidate.validate(against: reference)` checks one selection.
+`decodeVariant(from:)` checks the JSON, built-in schema, exact alias sets, selected modes, selected custom families and available font faces. As with the build plugin, the alias comparison excludes assets and illustrations. A rejected download throws `ThemeValidationError` before the assignment to `active`. Inspect `issues` for details. For an already decoded value, `try candidate.validate(against: reference)` checks one selection.
 
-With a custom resolver, supply all layouts in one call, for example `modes: [.init(), .init(units: "regular")]`. The default checks only `ThemeModes()`. An empty list throws. Include all nonempty custom families in `extensions:` and use the same registrations at installation.
+With a custom resolver, supply all layouts in one call, for example `modes: [.init(), .init(units: "regular")]`. The default checks only `ThemeModes()`. An empty list throws. Select every nonempty custom family in each set of modes. Use the same selections in the installed resolver.
 
 Cancel the previous request when the user changes events, for example with SwiftUI's `.task(id:)`. Use a bundled fallback for a new event until its first valid payload arrives. Refreshing the same event with a new payload updates readers even if the theme ID stays the same.
 

@@ -4,7 +4,7 @@
 
 The theme JSON and generated aliases stay the same. Apps using the standard resolver and the built-in `color(_:)`, `font(_:)`, and `unit(_:)` methods can keep those calls.
 
-`ThemeModes()` selects `light` and `dark` colors, `default` fonts without cascades, and `default` units. Supply just the properties that differ. A custom family needs both a mode selection and a registration for installation checks.
+`ThemeModes()` selects `light` and `dark` colors, `default` fonts without cascades, and `default` units. Supply just the properties that differ. Selecting a custom mode supplies the family type for validation and overrides.
 
 ```swift
 struct AppModes: ThemeModeResolving {
@@ -18,15 +18,16 @@ struct AppModes: ThemeModeResolving {
 }
 
 AppRoot()
-  .theme(.app, modeResolver: AppModes(), extensions: [Theme.Gradients.self])
+  .theme(.app, modeResolver: AppModes())
 ```
 
 | Gamma 2 | Gamma 3 |
 | --- | --- |
 | `modes[Theme.Colors.self]`, `modes[Theme.Fonts.self]`, `modes[Theme.Units.self]` | Read or write `modes.colors`, `modes.fonts`, and `modes.units` directly. Remove optional unwrapping. |
 | `ThemeModes(..., extensions: [ThemeModeAssignment(Theme.Gradients.self, mode: "day")])` | Create `var modes = ThemeModes(...)` and assign `modes[Theme.Gradients.self] = "day"`. Assigning `nil` removes the selection. |
-| `extensions: [ThemeExtensionRegistration(Theme.Gradients.self)]` | Pass `extensions: [Theme.Gradients.self]` to the theme modifier. Stored registration arrays use `[any ThemeExtension.Type]`. |
-| `ThemeExtension.Selection` | Custom selections use `String`. Remove the associated type and any `Selection == String` constraints. The decoded payload remains `Token.Mode`. |
+| `extensions: [ThemeExtensionRegistration(Theme.Gradients.self)]` | Remove the registration array. Select the family in the resolver. |
+| `ThemeExtension.Selection` | Custom selections use `String`. Remove the associated type and any `Selection == String` constraints. Define the mode payload as `Theme.Gradients.Value`. |
+| `ThemeExtensionToken` and a custom token wrapper | Regenerate aliases. Replace the wrapper and manual conformance with a nested `Value: Decodable & Sendable` or type alias on the generated family. Use immutable values because readers share decoded instances. |
 | Generic helpers using `ThemeExtension` for all families | Use `ThemeTokenFamily` for shared code. Keep `ThemeExtension` for custom families. |
 | `theme.resolve(unitAlias)` | Use `theme.unit(unitAlias)`. It returns a nonoptional `CGFloat` with a fallback of `0` in both Debug and Release. `resolve(_:)` accepts only custom families. |
 
@@ -47,7 +48,7 @@ CampaignCard().themeOverrides(campaign)
 
 The [override JSON format](docs/overrides.md) stays the same. Each replacement must cover every inherited mode. Invalid replacements reject the entire batch and leave the parent intact. Use `try parent.applying(campaign)` to handle rejection explicitly.
 
-For [complete server themes](docs/tokens.md#server-provided-themes-and-fonts), use `active = try bundledTheme.decodeVariant(from: data)`. If validation throws `ThemeValidationError`, the current theme stays in place. Pass every resolver selection in `modes:` and register custom families in `extensions:`. For an already decoded theme, `try candidate.validate(against: bundledTheme)` checks one selection.
+For [complete server themes](docs/tokens.md#server-provided-themes-and-fonts), use `active = try bundledTheme.decodeVariant(from: data)`. If validation throws `ThemeValidationError`, the current theme stays in place. Pass every resolver selection in `modes:`, with all custom families selected in each. For an already decoded theme, `try candidate.validate(against: bundledTheme)` checks one selection.
 
 Missing modes, token resolution failures and font registration failures now produce [warnings and fallbacks](docs/diagnostics.md) in both Debug and Release. Gamma bounds the history of recent checks and warnings. Explicit validation always runs.
 

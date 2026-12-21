@@ -34,19 +34,16 @@ public extension View {
     ///   - resource: The generated theme resource.
     ///   - bundle: The bundle containing the resource.
     ///   - modeResolver: Selects token modes for each reader's environment.
-    ///   - extensions: Custom families to validate during installation.
     ///   - fontURLs: Local font files to keep in place for the lifetime of the process.
     func theme<Resolver: ThemeModeResolving>(
         _ resource: ThemeResource,
         bundle: Bundle = .main,
         modeResolver: Resolver = DefaultThemeModeResolver(),
-        extensions: [any ThemeExtension.Type] = [],
         fontURLs: [URL] = []
     ) -> some View {
         theme(
             ThemeResourceCache.load(resource, from: bundle),
             modeResolver: modeResolver,
-            extensions: extensions,
             fontURLs: fontURLs
         )
     }
@@ -60,18 +57,15 @@ public extension View {
     /// - Parameters:
     ///   - theme: The complete theme to activate.
     ///   - modeResolver: Selects token modes for each reader's environment.
-    ///   - extensions: Custom families to validate during installation.
     ///   - fontURLs: Local font files to keep in place for the lifetime of the process.
     func theme<Resolver: ThemeModeResolving>(
         _ theme: RawTheme,
         modeResolver: Resolver = DefaultThemeModeResolver(),
-        extensions: [any ThemeExtension.Type] = [],
         fontURLs: [URL] = []
     ) -> some View {
         modifier(ThemeModifier(defaults: theme.defaults))
             .environment(\.theme, theme)
             .environment(\.themeModeResolver, modeResolver)
-            .environment(\.themeExtensions, ThemeExtensionRegistrations(extensions))
             .modifier(FontRegistration(urls: fontURLs))
     }
 }

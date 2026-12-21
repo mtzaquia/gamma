@@ -66,25 +66,27 @@ var campaign = try JSONDecoder().decode(ThemeOverrides.self, from: data)
 
 ## Override an extension token
 
-Register the [custom family](theme-extensions.md) at installation. Swift replacements require an `Encodable` mode. Gamma snapshots those values as JSON and checks them against the registered token type when applying the batch.
+Select the [custom family](theme-extensions.md) in the resolver. Typed replacements require an `Encodable` value. Gamma snapshots the values as JSON and checks them against the selected family when applying the batch.
 
 ```swift
 try campaign.set(Theme.Gradients.BrandAlias.brandHero, modes: [
-  "day": GradientToken.Mode(stops: ["surface/background", "brand/accent"]),
-  "night": GradientToken.Mode(stops: ["brand/accent", "surface/background"]),
+  "day": .init(stops: [.surfaceBackground, .brandAccent]),
+  "night": .init(stops: [.brandAccent, .surfaceBackground]),
 ])
 ```
 
 ## Handle a rejected batch
 
-A missing token, invalid metric, incomplete mode dictionary or unregistered family rejects the whole batch. The view modifier logs a warning and shows the inherited theme. To keep the last valid batch on a failed refresh, check the candidate before updating your state.
+A missing token, invalid metric, incomplete mode dictionary or unselected family rejects the whole batch. The view modifier logs a warning and shows the inherited theme. To keep the last valid batch on a failed refresh, check the candidate before updating your state.
 
 ```swift
 let candidate = try JSONDecoder().decode(ThemeOverrides.self, from: data)
-_ = try parent.applying(candidate, extensions: [Theme.Gradients.self])
+var modes = ThemeModes()
+modes[Theme.Gradients.self] = "day"
+_ = try parent.applying(candidate, modes: modes)
 activeOverrides = candidate
 ```
 
-`applying(_:extensions:)` returns a derived `RawTheme` or throws `ThemeValidationError`. The parent remains unchanged. Readers still check selected modes and font availability in their own environment.
+`applying(_:modes:)` returns a derived `RawTheme` or throws `ThemeValidationError`. The parent remains unchanged. Readers still check selected modes and font availability in their own environment.
 
 Next: [Diagnostics](diagnostics.md) · [Token caching](modes.md#token-caching)

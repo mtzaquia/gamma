@@ -60,7 +60,7 @@ The built-in properties are nonoptional. Set them in the initializer or update t
 | `fonts` | Primary mode and ordered cascade modes | `default` with no cascades |
 | `units` | Mode for spacing, sizing, and radius aliases | `default` |
 
-For a [custom family](theme-extensions.md#select-a-mode), set a mode by type, such as `modes[Theme.Gradients.self] = "day"`. Each registered family needs a selection.
+For a [custom family](theme-extensions.md#select-a-mode), set a mode by type, such as `modes[Theme.Gradients.self] = "day"`. The selection supplies the family type for validation and overrides.
 
 Every selected name must be nonempty and exist on every token in that family. Gamma reports invalid selections together.
 
@@ -98,6 +98,8 @@ Dynamic Type remains outside the resolver because the font modifier rebuilds its
 ## Token caching
 
 Each read selects values from the current theme and its scoped overrides. Units are direct dictionary lookups. Gamma caches parsed text styles separately from resolved fonts. A single bounded font cache uses the face, ordered cascades, size, Dynamic Type size and text style as its key.
+
+A custom family keeps its decoded values with the corresponding JSON payload. Replacing the family creates a new cache. Changes to other families reuse its values. Concurrent first reads can decode in parallel and share the first published result.
 
 Gamma skips cache insertion when the named primary face or a cascade is unavailable. The next lookup can pick up a newly registered face even if the view that started registration has disappeared.
 

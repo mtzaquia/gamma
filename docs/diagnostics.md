@@ -13,7 +13,7 @@ do {
 }
 ```
 
-The example uses the standard modes. Pass every selection your resolver can return in `modes:`, and register custom families in `extensions:`. The call throws `ThemeValidationError` before publication if the JSON, schema, aliases, custom tokens, modes or selected fonts fail validation. Treat the details as developer diagnostics. They can contain values from the payload.
+The example uses the standard modes. Pass every selection your resolver can return in `modes:`, including each custom family in every selection. The call throws `ThemeValidationError` before publication if the JSON, schema, aliases, custom tokens, modes or selected fonts fail validation. Treat the details as developer diagnostics. They can contain values from the payload.
 
 Direct `JSONDecoder` use still throws `DecodingError` for structural failures and invalid built-in values. A structural failure identifies its coding path. Semantic checks collect broken defaults, metadata, colour values, font metrics and units in one report. For an already decoded theme, `try candidate.validate(against: reference)` checks compatibility with one selection.
 
@@ -33,7 +33,7 @@ When new files need registration, pass `validatesFontAvailability: false` to def
 
 The root `.theme(...)` modifier checks the selected modes during installation. A reader can later encounter a selection the app omitted from its download checks. Gamma logs a warning and keeps rendering in Debug and Release.
 
-Gamma remembers the 128 most recent validation keys, including the theme instance, overrides, selected modes, registered families and font readiness. It separately remembers 128 recent warning fingerprints. Repeated reads refresh recency. An evicted warning can appear again. Explicit download checks always run.
+Gamma remembers the 128 most recent validation keys, including the theme instance, overrides, selected modes, selected families and font readiness. It separately remembers 128 recent warning fingerprints. Repeated reads refresh recency. An evicted warning can appear again. Explicit download checks always run.
 
 ## Resolution fallbacks
 

@@ -32,6 +32,7 @@ let package = Package(
         name: "Probe",
         dependencies: [.product(name: "Gamma", package: "Gamma")],
         resources: [.process("Base.theme.json"), .copy("Themes")],
+        swiftSettings: [.defaultIsolation(MainActor.self)],
         plugins: [.plugin(name: "GammaBuildPlugin", package: "Gamma")]
     )]
 )
@@ -39,21 +40,66 @@ let package = Package(
     (target / "main.swift").write_text('''import Foundation
 import Gamma
 
+public extension Theme.Gradients {
+    nonisolated struct Value: Codable, Sendable {
+        public let stops: [Theme.Alias<Theme.Colors>]
+    }
+}
+
+public extension Theme.Motion {
+    typealias Value = Double
+}
+
+nonisolated func makeGradient() -> Theme.Gradients.Value {
+    .init(stops: [.contentText])
+}
+
+extension ThemeProxy {
+    nonisolated func gradient(_ alias: Theme.Alias<Theme.Gradients>) -> Theme.Gradients.Value? {
+        resolve(alias)
+    }
+}
+
+nonisolated func readGradients(_ theme: ThemeProxy) {
+    // Both colors and gradients have a brand/hero token.
+    _ = theme.gradient(.brandHero)
+    _ = theme.gradient(.background)
+    _ = theme.color(.brandHero)
+    let brand: Theme.Gradients.BrandAlias = .brandHero
+    _ = theme.resolve(brand)
+}
+
+nonisolated func changes() throws -> ThemeOverrides {
+    var overrides = ThemeOverrides()
+    try overrides.set(Theme.Gradients.BrandAlias.brandHero, modes: ["day": makeGradient()])
+    try overrides.set(Theme.Alias<Theme.Motion>.duration, modes: ["normal": 0.3])
+    return overrides
+}
+
+var modes = ThemeModes()
+modes[Theme.Gradients.self] = "day"
+modes[Theme.Motion.self] = "normal"
 let themes: [ThemeResource] = [.base, .light, .night]
 let variants = try themes.map { try $0.load(from: .module) }
 precondition(variants.map { $0.id } == ["base", "light", "night"])
 let spacing: Theme.Units.SpacingAlias = .spacingDefault
-var overrides = ThemeOverrides()
+var overrides = try changes()
 try overrides.set(spacing, modes: ["default": 24])
 for variant in variants {
-    try variant.validate(against: variants[0])
-    let derived = try variant.applying(overrides)
+    try variant.validate(against: variants[0], modes: modes)
+    let derived = try variant.applying(overrides, modes: modes)
     precondition(derived != variant)
 }
 print("Loaded all variants", spacing.rawValue)
 ''')
     inputs = [target / "Base.theme.json", themes / "Light.theme.json", themes / "Variants/Night.theme.json"]
     document = json.loads((gamma / "Tests/GammaTests/Resources/Modifier.theme.json").read_text())
+    document["colors"]["brand/hero"] = {**document["colors"]["content/text"], "group": "brand"}
+    document["gradients"] = {
+        "brand/hero": {"name": "Hero", "group": "brand", "modes": {"day": {"stops": ["content/text"]}}},
+        "background": {"name": "Background", "group": "", "modes": {"day": {"stops": ["brand/hero"]}}},
+    }
+    document["motion"] = {"duration": {"name": "Duration", "group": "", "modes": {"normal": 0.2}}}
     for index, path in enumerate(inputs):
         document["id"] = path.name.split(".")[0].lower()
         document["units"]["spacing/default"]["modes"]["default"] = 8 + index
@@ -61,6 +107,12 @@ print("Loaded all variants", spacing.rawValue)
 
     output = swift(package, "run", "Probe")
     assert "Loaded all variants spacing/default" in output, output
+    wrong_family = target / "WrongFamily.swift"
+    wrong_family.write_text("import Gamma\nfunc invalid(_ theme: ThemeProxy) { _ = theme.gradient(.contentText) }\n")
+    diagnostic = swift(package, "build", fails=True)
+    assert "contentText" in diagnostic and "Gradients" in diagnostic, diagnostic
+    wrong_family.unlink()
+    print("PASS: the gradient accessor resolves shared names and rejects color-only aliases", flush=True)
     generated, = (package / ".build").rglob("Gamma+Tokens.generated.swift")
     source = generated.read_bytes()
     destination = package / "Tokens.swift"

@@ -24,25 +24,11 @@ import Gamma
 import GammaSchema
 import SwiftUI
 
-/// The sample app's decoded gradient token payload.
-nonisolated public struct GradientToken: ThemeExtensionToken {
-    /// One mode-specific gradient value.
-    nonisolated public struct Mode: Codable, Hashable, Sendable {
-        /// Color token keys in rendering order.
-        public let stops: [String]
-
-        /// Creates a gradient mode from ordered color token keys.
-        public init(stops: [String]) {
-            self.stops = stops
-        }
+public extension Theme.Gradients {
+    /// One gradient mode, decoded from the shared theme JSON.
+    nonisolated struct Value: Codable, Sendable {
+        public let stops: [Theme.Alias<Theme.Colors>]
     }
-
-    /// The display name supplied by the theme.
-    public let name: String
-    /// The semantic token group.
-    public let group: String
-    /// Gradient values keyed by mode name.
-    public let modes: [String: Mode]
 }
 
 extension SampleTheme {
@@ -63,8 +49,8 @@ extension SampleTheme {
             try overrides.set(
                 Theme.Gradients.BrandAlias.brandHero,
                 modes: [
-                    "day": GradientToken.Mode(stops: ["brand/accent", "surface/surface"]),
-                    "night": GradientToken.Mode(stops: ["surface/surface", "brand/accent"]),
+                    "day": .init(stops: [.brandAccent, .surfaceSurface]),
+                    "night": .init(stops: [.surfaceSurface, .brandAccent]),
                 ]
             )
             return overrides
@@ -74,19 +60,9 @@ extension SampleTheme {
     }()
 }
 
-extension Theme.Gradients: ThemeExtension {
-    /// The app-owned payload decoded for generated gradient aliases.
-    public typealias Token = GradientToken
-}
-
 extension ThemeProxy {
-    /// Resolves any alias scope owned by the gradients family.
-    ///
-    /// The generic family constraint accepts both group-less gradient aliases
-    /// and generated group aliases such as `Theme.Gradients.BrandAlias`.
-    func gradient<Scope: ThemeAliasScope>(
-        _ alias: Theme.Alias<Scope>
-    ) -> LinearGradient where Scope.Family == Theme.Gradients {
+    /// The concrete parameter gives dot completion the full set of gradient aliases.
+    func gradient(_ alias: Theme.Alias<Theme.Gradients>) -> LinearGradient {
         guard let mode = resolve(alias), !mode.stops.isEmpty else {
             return LinearGradient(
                 colors: [.clear],
@@ -96,9 +72,7 @@ extension ThemeProxy {
         }
 
         return LinearGradient(
-            colors: mode.stops.map {
-                color(Theme.Alias<Theme.Colors>(rawValue: $0))
-            },
+            colors: mode.stops.map(color),
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )

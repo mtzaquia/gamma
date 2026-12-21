@@ -30,13 +30,16 @@ import UIKit
 
 @Suite("Theme extensions")
 struct ThemeExtensionTests {
+    private var light: ThemeModes {
+        var modes = ThemeModes()
+        modes[Theme.TestGradients.self] = "light"
+        return modes
+    }
+
     @Test("A custom root key decodes directly as a keyed token dictionary")
     func flatTokenDictionaryDecodes() throws {
         let theme = try decode(Self.themeJSON)
-        let decodedTokens = try ThemeExtensionTokenCache.tokens(
-            for: Theme.TestGradients.self,
-            in: theme
-        )
+        let decodedTokens = try theme.family(Theme.TestGradients.self)?.tokens
         let tokens = try #require(decodedTokens)
         let hero = try #require(tokens["brand/hero"])
 
@@ -45,8 +48,8 @@ struct ThemeExtensionTests {
         #expect(hero.modes["light"]?.stops == ["color/start", "color/end"])
     }
 
-    @Test("Registered extensions validate their shared token structure")
-    func registeredExtensionStructureIsValidated() throws {
+    @Test("Selected families validate their shared token structure")
+    func selectedFamilyStructureIsValidated() throws {
         let json = Self.themeJSON
             .replacingOccurrences(of: #""name": "Hero""#, with: #""name": """#)
             .replacingOccurrences(of: #""group": "brand","#, with: "")
@@ -59,9 +62,7 @@ struct ThemeExtensionTests {
                 with: ""
             )
         let theme = try decode(json)
-        let issues = theme.validationIssues(
-            extensions: [Theme.TestGradients.self]
-        )
+        let issues = theme.validationIssues(selections: [light])
         let paths = Set(issues.map(\.path))
 
         #expect(paths.contains("gradients.brand/hero.name"))
@@ -69,33 +70,29 @@ struct ThemeExtensionTests {
         #expect(paths.contains("gradients.brand/hero.modes"))
     }
 
-    @Test("Registered extensions must be present in the installed theme")
-    func registeredExtensionMustBePresent() throws {
+    @Test("Selected families must be present in the installed theme")
+    func selectedFamilyMustBePresent() throws {
         let extensionStart = try #require(Self.themeJSON.range(of: ",\n  \"gradients\":"))
         let json = String(Self.themeJSON[..<extensionStart.lowerBound]) + "\n}"
         let theme = try decode(json)
-        let issues = theme.validationIssues(
-            extensions: [Theme.TestGradients.self]
-        )
+        let issues = theme.validationIssues(selections: [light])
 
         #expect(issues.contains {
-            $0.path == "gradients" && $0.message == "registered extension payload is missing"
+            $0.path == "gradients" && $0.message == "selected family payload is missing"
         })
     }
 
-    @Test("Registered extensions validate their concrete token payload")
-    func registeredExtensionPayloadIsValidated() throws {
+    @Test("Selected families validate their concrete token payload")
+    func selectedFamilyPayloadIsValidated() throws {
         let json = Self.themeJSON.replacingOccurrences(
             of: #""stops": ["color/start", "color/end"]"#,
             with: #""stops": "invalid""#
         )
         let theme = try decode(json)
-        let issues = theme.validationIssues(
-            extensions: [Theme.TestGradients.self]
-        )
+        let issues = theme.validationIssues(selections: [light])
 
         #expect(issues.contains {
-            $0.path == "gradients" && $0.message.contains("TestGradientToken")
+            $0.path == "gradients" && $0.message.contains("stops")
         })
     }
 
@@ -104,16 +101,8 @@ struct ThemeExtensionTests {
     func proxyReturnsSelectedConcreteMode() async throws {
         let rawTheme = try decode(Self.themeJSON)
         var resolvedStops: [String]?
-        var installedExtensionCount = 0
-        let view = ExtensionProbe { mode, extensionCount in
-            resolvedStops = mode?.stops
-            installedExtensionCount = extensionCount
-        }
-            .theme(
-                rawTheme,
-                modeResolver: TestExtensionModeResolver(),
-                extensions: [Theme.TestGradients.self]
-            )
+        let view = ExtensionProbe { resolvedStops = $0?.stops }
+            .theme(rawTheme, modeResolver: TestExtensionModeResolver())
             .environment(\.colorScheme, .dark)
         let hostingController = UIHostingController(rootView: view)
         let window = UIWindow(frame: UIScreen.main.bounds)
@@ -124,21 +113,42 @@ struct ThemeExtensionTests {
         await Task.yield()
 
         #expect(resolvedStops == ["color/end", "color/start"])
-        #expect(installedExtensionCount == 1)
         window.isHidden = true
+    }
+
+    @Test("The override modifier gets its custom types from the active selection")
+    func customScope() throws {
+        let raw = try decode(Self.themeJSON)
+        var patch = ThemeOverrides()
+        try patch.set(Theme.TestGradients.BrandAlias.brandHero, modes: [
+            "light": .init(stops: ["a"]), "dark": .init(stops: ["b"])
+        ])
+        var inside: [String]?
+        var outside: [String]?
+        let view = VStack {
+            ExtensionProbe { inside = $0?.stops }.themeOverrides(patch)
+            ExtensionProbe { outside = $0?.stops }
+        }
+        .theme(raw, modeResolver: TestExtensionModeResolver())
+        .environment(\.colorScheme, .dark)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 360, height: 640))
+        window.rootViewController = UIHostingController(rootView: view)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        #expect(inside == ["b"])
+        #expect(outside == ["color/end", "color/start"])
     }
 
 #endif
 
-    @Test("Registered extensions validate the resolver-selected mode")
-    func registeredExtensionModeIsValidated() throws {
+    @Test("Selected families validate the resolver-selected mode")
+    func selectedFamilyModeIsValidated() throws {
         let theme = try decode(Self.themeJSON)
         let missingSelection = ThemeModes()
-        let registration = Theme.TestGradients.self
 
         let selectionIssues = theme.validationIssues(
-            selections: [missingSelection],
-            extensions: [registration]
+            selections: [light, missingSelection]
         )
         #expect(selectionIssues.contains {
             $0.path == "resolver.gradients"
@@ -147,22 +157,19 @@ struct ThemeExtensionTests {
         var invalidSelection = missingSelection
         invalidSelection[Theme.TestGradients.self] = "highContrast"
         let modeIssues = theme.validationIssues(
-            selections: [invalidSelection],
-            extensions: [registration]
+            selections: [invalidSelection]
         )
         #expect(modeIssues.contains {
             $0.path == "gradients.brand/hero.modes.highContrast"
         })
     }
 
-    @Test("Environment registration values compare by family identity")
-    func environmentRegistrationsCompareByFamilyIdentity() {
-        let gradients = ThemeExtensionRegistrations([Theme.TestGradients.self])
-        let sameGradients = ThemeExtensionRegistrations([Theme.TestGradients.self])
-        let otherFamily = ThemeExtensionRegistrations([ReferenceGradients.self])
-
-        #expect(gradients == sameGradients)
-        #expect(gradients != otherFamily)
+    @Test("Selection identity includes the family type even for equal keys and mode names")
+    func selectionIdentity() {
+        var other = ThemeModes()
+        other[ReferenceGradients.self] = "light"
+        #expect(light != other)
+        #expect(Set([light, other]).count == 2)
     }
 
     @Test("Families sharing a JSON key select independent modes with value semantics")
@@ -182,84 +189,133 @@ struct ThemeExtensionTests {
         #expect(Set([modes, copy]).count == 2)
     }
 
-    @Test("Downloaded custom families require registration and their concrete payloads")
+    @Test("Downloaded custom families require selections and their concrete payloads")
     func remoteCustomFamily() throws {
         let reference = try decode(Self.themeJSON)
         var modes = ThemeModes()
         modes[Theme.TestGradients.self] = "light"
         let data = Data(Self.themeJSON.replacingOccurrences(of: "color/start", with: "color/promo").utf8)
-        let event = try reference.decodeVariant(from: data, modes: [modes], extensions: [Theme.TestGradients.self])
+        let event = try reference.decodeVariant(from: data, modes: [modes])
         let broken = Self.themeJSON.replacingOccurrences(of: #""group": "brand""#, with: #""group": "other""#)
         #expect(throws: ThemeValidationError.self) {
-            try reference.decodeVariant(from: Data(broken.utf8), modes: [modes], extensions: [Theme.TestGradients.self])
+            try reference.decodeVariant(from: Data(broken.utf8), modes: [modes])
         }
-        #expect(throws: ThemeValidationError.self) { try event.validate(against: reference, modes: modes) }
+        #expect(throws: ThemeValidationError.self) { try event.validate(against: reference) }
+        #expect(throws: ThemeValidationError.self) {
+            try reference.decodeVariant(from: data, modes: [modes, .init()])
+        }
         let invalid = try decode(Self.themeJSON.replacingOccurrences(of: #""stops""#, with: #""values""#))
         #expect(throws: ThemeValidationError.self) {
-            try invalid.validate(against: reference, modes: modes, extensions: [Theme.TestGradients.self])
+            try invalid.validate(against: reference, modes: modes)
         }
         let json = #"{"gradients":{"brand/hero":{"light":{"stops":[1]},"dark":{"stops":[]}}}}"#
         let changes = try JSONDecoder().decode(ThemeOverrides.self, from: Data(json.utf8))
         #expect(throws: ThemeValidationError.self) {
-            try event.applying(changes, extensions: [Theme.TestGradients.self])
+            try event.applying(changes, modes: modes)
         }
         let valid = json.replacingOccurrences(of: "[1]", with: #"["updated"]"#)
         let patch = try JSONDecoder().decode(ThemeOverrides.self, from: Data(valid.utf8))
-        let derived = try event.applying(patch, extensions: [Theme.TestGradients.self])
-        let tokens = try ThemeExtensionTokenCache.tokens(for: Theme.TestGradients.self, in: derived)
+        let derived = try event.applying(patch, modes: modes)
+        let tokens = try derived.family(Theme.TestGradients.self)?.tokens
         #expect(tokens?["brand/hero"]?.modes["light"]?.stops == ["updated"])
     }
 
     @Test("Extension overrides replace modes and invalidate cached token data")
     func extensionOverridesReplaceModes() throws {
         var theme = try decode(Self.themeJSON)
-        let original = try ThemeExtensionTokenCache.tokens(
-            for: Theme.TestGradients.self,
-            in: theme
-        )
+        let original = try theme.family(Theme.TestGradients.self)?.tokens
         #expect(original?["brand/hero"]?.modes["light"]?.stops == ["color/start", "color/end"])
 
         var overrides = ThemeOverrides()
         try overrides.set(
             Theme.TestGradients.BrandAlias.brandHero,
             modes: [
-                "light": TestGradientToken.Mode(stops: ["brand/start", "brand/end"]),
-                "dark": TestGradientToken.Mode(stops: ["brand/end", "brand/start"]),
+                "light": Theme.TestGradients.Value(stops: ["brand/start", "brand/end"]),
+                "dark": Theme.TestGradients.Value(stops: ["brand/end", "brand/start"]),
             ]
         )
 
-        theme = try theme.applying(overrides, extensions: [Theme.TestGradients.self])
-        let replaced = try ThemeExtensionTokenCache.tokens(
-            for: Theme.TestGradients.self,
-            in: theme
-        )
+        theme = try theme.applying(overrides, modes: light)
+        let replaced = try theme.family(Theme.TestGradients.self)?.tokens
         #expect(replaced?["brand/hero"]?.modes["light"]?.stops == ["brand/start", "brand/end"])
     }
 
-    @Test("Reference payloads resolved off main are owned by each caller")
-    func referencePayloadsAreNotShared() async throws {
+    @Test("Off-main reads share immutable values by type and isolate value mutations")
+    func payloadOwnership() async throws {
         let theme = try decode(Self.themeJSON)
         try await Task.detached {
-            let snapshot = ThemeProxy.Snapshot(
-                theme: theme,
-                modeResolver: TestExtensionModeResolver(),
-                context: ThemeModeContext(
-                    colorScheme: .light,
-                    layoutDirection: .leftToRight,
-                    horizontalSizeClass: nil
-                ),
-                extensions: ThemeExtensionRegistrations([ReferenceGradients.self]),
+            let proxy = ThemeProxy(snapshot: .init(
+                theme: theme, modeResolver: TestExtensionModeResolver(),
+                context: .init(colorScheme: .light, layoutDirection: .leftToRight, horizontalSizeClass: nil),
                 fontsPending: false
-            )
-            let proxy = ThemeProxy(snapshot: snapshot)
+            ))
             let alias = Theme.Alias<ReferenceGradients>(rawValue: "brand/hero")
-
             let first = try #require(proxy.resolve(alias))
-            first.stops.removeAll()
-
             let second = try #require(proxy.resolve(alias))
-            #expect(second.stops == ["color/start", "color/end"])
+            #expect(first === second)
+            var copy = try #require(proxy.resolve(Theme.TestGradients.BrandAlias.brandHero))
+            copy.stops.removeAll()
+            #expect(proxy.resolve(Theme.TestGradients.BrandAlias.brandHero)?.stops == ["color/start", "color/end"])
+            #expect(first.stops == ["color/start", "color/end"])
         }.value
+    }
+
+    @Test("A bad token does not hide a valid sibling, but rejects the download")
+    func malformedSibling() throws {
+        let good = Self.themeJSON.replacingOccurrences(
+            of: #""brand/hero": {"#,
+            with: #""brand/extra":{"name":"Extra","group":"brand","modes":{"light":{"stops":[]}}},"brand/hero": {"#
+        )
+        let broken = good.replacingOccurrences(of: #""stops":[]"#, with: #""stops":42"#)
+        let reference = try decode(good)
+        let invalid = try decode(broken)
+        let proxy = ThemeProxy(snapshot: .init(
+            theme: invalid, modeResolver: TestExtensionModeResolver(),
+            context: .init(colorScheme: .light, layoutDirection: .leftToRight, horizontalSizeClass: nil),
+            fontsPending: false
+        ))
+        #expect(proxy.resolve(Theme.TestGradients.BrandAlias.brandHero)?.stops == ["color/start", "color/end"])
+        #expect(proxy.resolve(Theme.Alias<Theme.TestGradients>(rawValue: "brand/extra")) == nil)
+        #expect(throws: ThemeValidationError.self) {
+            try reference.decodeVariant(from: Data(broken.utf8), modes: [light])
+        }
+    }
+
+    @Test("Families survive unrelated overrides and never cross same-ID downloads")
+    func payloadLifetime() throws {
+        let theme = try decode(Self.themeJSON)
+        let first = try #require(theme.family(ReferenceGradients.self)?.tokens["brand/hero"]?.modes["light"])
+        var changes = ThemeOverrides()
+        try changes.set(Theme.Alias<Theme.Colors>(rawValue: "content/text"), modes: [
+            "light": .init(hex: "#000000", alpha: 1), "dark": .init(hex: "#FFFFFF", alpha: 1)
+        ])
+        let scoped = try theme.applying(changes)
+        #expect(try scoped.family(ReferenceGradients.self)?.tokens["brand/hero"]?.modes["light"] === first)
+        let replacement = try decode(Self.themeJSON)
+        #expect(try replacement.family(ReferenceGradients.self)?.tokens["brand/hero"]?.modes["light"] !== first)
+    }
+
+    @Test("Concurrent first reads publish one typed view without extending the event lifetime")
+    func concurrentReads() async throws {
+        weak var retained: ReferenceGradients.Value?
+        do {
+            let theme = try decode(Self.themeJSON)
+            let values = try await withThrowingTaskGroup(of: ReferenceGradients.Value.self) { group in
+                for _ in 0..<32 {
+                    group.addTask {
+                        try #require(theme.family(ReferenceGradients.self)?.tokens["brand/hero"]?.modes["dark"])
+                    }
+                }
+                var results = [ReferenceGradients.Value]()
+                for try await value in group { results.append(value) }
+                return results
+            }
+            let first = try #require(values.first)
+            #expect(values.count == 32)
+            #expect(values.allSatisfy { $0 === first })
+            retained = first
+        }
+        #expect(retained == nil)
     }
 
     private func decode(_ json: String) throws -> RawTheme {
@@ -315,28 +371,16 @@ struct ThemeExtensionTests {
     """
 }
 
-nonisolated public struct TestGradientToken: ThemeExtensionToken {
-    nonisolated public struct Mode: Codable, Hashable, Sendable {
-        public let stops: [String]
-
-        public init(stops: [String]) {
-            self.stops = stops
-        }
-    }
-
-    public let name: String
-    public let group: String
-    public let modes: [String: Mode]
-}
-
 public extension Theme {
-    nonisolated enum TestGradients {
+    nonisolated enum TestGradients: ThemeExtension {
         public static let key = "gradients"
     }
 }
 
-extension Theme.TestGradients: ThemeExtension {
-    public typealias Token = TestGradientToken
+public extension Theme.TestGradients {
+    nonisolated struct Value: Codable, Sendable {
+        public var stops: [String]
+    }
 }
 
 public extension Theme.TestGradients {
@@ -349,18 +393,17 @@ public extension Theme.TestGradients {
 }
 
 public extension Theme.Alias where Scope == Theme.TestGradients.BrandGroup {
-    static var brandHero: Self { Self(rawValue: "brand/hero") }
+    nonisolated static var brandHero: Self { Self(rawValue: "brand/hero") }
 }
 
 #if canImport(UIKit)
 private struct ExtensionProbe: View {
     @ThemeReader private var theme
-    @Environment(\.themeExtensions) private var themeExtensions
 
-    let onResolve: (TestGradientToken.Mode?, Int) -> Void
+    let onResolve: (Theme.TestGradients.Value?) -> Void
 
     var body: some View {
-        onResolve(theme.resolve(.brandHero), themeExtensions.count)
+        onResolve(theme.resolve(.brandHero))
         return Color.clear
     }
 }
@@ -377,16 +420,8 @@ private struct TestExtensionModeResolver: ThemeModeResolving {
 }
 
 nonisolated private enum ReferenceGradients: ThemeExtension {
-    typealias Token = ReferenceGradientToken
     static let key = "gradients"
-}
-
-nonisolated private struct ReferenceGradientToken: ThemeExtensionToken {
-    nonisolated final class Mode: Decodable {
-        var stops: [String]
+    nonisolated final class Value: Decodable, Sendable {
+        let stops: [String]
     }
-
-    let name: String
-    let group: String
-    let modes: [String: Mode]
 }

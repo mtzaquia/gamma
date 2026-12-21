@@ -23,23 +23,9 @@
 import Foundation
 import GammaSchema
 
-/// The shared structure of a token in a mode-resolved theme family.
-///
-/// Conforming types define the metadata shared by every family token and
-/// the concrete value stored under each mode name. In a target whose default
-/// isolation is `MainActor`, declare the token and mode types `nonisolated` so
-/// their synthesized `Decodable` conformances can run during theme decoding.
-nonisolated public protocol ThemeExtensionToken: Decodable {
-    /// The concrete value decoded for one mode.
-    associatedtype Mode: Decodable
-
-    /// The display name supplied by the theme producer.
-    var name: String { get }
-
-    /// The group used to organize related tokens.
+nonisolated protocol ThemeToken {
+    associatedtype Mode
     var group: String { get }
-
-    /// The token values keyed by mode name.
     var modes: [String: Mode] { get }
 }
 
@@ -60,49 +46,42 @@ nonisolated public protocol ThemeAliasScope: Sendable {
 nonisolated public protocol ThemeTokenFamily: ThemeAliasScope where Family == Self {
     /// The top-level JSON key whose value is the family's token dictionary.
     static var key: String { get }
-
-    /// The concrete token decoded for this family.
-    associatedtype Token: ThemeExtensionToken
 }
 
 /// An app-defined family whose tokens each supply a value for one selected mode.
 ///
-/// Use the family type as a subscript on ``ThemeModes`` and register it with
-/// the theme modifier to validate the payload during installation.
-nonisolated public protocol ThemeExtension: ThemeTokenFamily {}
+/// Use the family type as a subscript on ``ThemeModes`` to select and validate it.
+nonisolated public protocol ThemeExtension: ThemeTokenFamily {
+    /// One mode's payload. Treat decoded values as immutable across readers.
+    associatedtype Value: Decodable & Sendable
+}
 
 public extension ThemeTokenFamily {
     /// Family-scoped aliases accept tokens from any group.
     nonisolated static var groupName: String? { nil }
 }
 
-nonisolated extension RawColor: ThemeExtensionToken {}
-nonisolated extension RawFont: ThemeExtensionToken {}
-nonisolated extension RawUnit: ThemeExtensionToken {}
+nonisolated extension RawColor: ThemeToken {}
+nonisolated extension RawFont: ThemeToken {}
+nonisolated extension RawUnit: ThemeToken {}
 
 public extension Theme {
     /// The built-in color token family.
     nonisolated enum Colors: ThemeTokenFamily {
         /// The top-level JSON key for color tokens.
         nonisolated public static let key = "colors"
-        /// The decoded token type for this family.
-        public typealias Token = RawColor
     }
 
     /// The built-in font token family.
     nonisolated enum Fonts: ThemeTokenFamily {
         /// The top-level JSON key for font tokens.
         nonisolated public static let key = "fonts"
-        /// The decoded token type for this family.
-        public typealias Token = RawFont
     }
 
     /// The built-in numeric unit token family.
     nonisolated enum Units: ThemeTokenFamily {
         /// The top-level JSON key for numeric unit tokens.
         nonisolated public static let key = "units"
-        /// The decoded token type for this family.
-        public typealias Token = RawUnit
     }
 }
 
@@ -121,106 +100,63 @@ public extension ThemeTokenGroup {
     nonisolated static var groupName: String? { name }
 }
 
-nonisolated struct ThemeExtensionRegistrations: Equatable, Sendable {
-    static let empty = Self([])
+nonisolated struct CustomToken<Value: Decodable & Sendable>: ThemeToken, Decodable, Sendable {
+    let name: String
+    let group: String
+    let modes: [String: Value]
+}
 
-    let values: [any ThemeExtension.Type]
-    private let identifiers: [ObjectIdentifier]
+/// Decode entries independently so a broken sibling cannot hide a valid token.
+/// Full theme validation still rejects the entire document on any failure.
+nonisolated struct CustomFamily<Family: ThemeExtension>: Decodable, Sendable {
+    typealias Token = CustomToken<Family.Value>
+    let tokens: [String: Token]
+    let issues: [ThemeValidationIssue]
 
-    var count: Int { values.count }
-
-    init(_ values: [any ThemeExtension.Type]) {
-        self.values = values
-        identifiers = values.map(ObjectIdentifier.init)
-    }
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.identifiers == rhs.identifiers
+    init(from decoder: any Decoder) throws {
+        let root = try decoder.container(keyedBy: ThemeCodingKey.self)
+        var tokens = [String: Token]()
+        var issues = [ThemeValidationIssue]()
+        for key in root.allKeys {
+            do {
+                tokens[key.stringValue] = try root.decode(Token.self, forKey: key)
+            } catch {
+                issues.append(.init(
+                    path: Family.key,
+                    message: "does not match \(Family.Value.self): " + themeDecodingDescription(error)
+                ))
+            }
+        }
+        self.tokens = tokens
+        self.issues = issues
     }
 }
 
 nonisolated extension RawTheme {
-    func extensionValidationIssues<Extension: ThemeExtension>(
-        for _: Extension.Type,
-        selections: [ThemeModes] = []
-    ) -> [ThemeValidationIssue] {
-        let structuralIssues = extensionStructureValidationIssues(forKey: Extension.key)
-        guard structuralIssues.isEmpty else { return structuralIssues }
+    func family<F: ThemeExtension>(_ type: F.Type) throws -> CustomFamily<F>? {
+        try extensionPayloads[type.key]?.decoded(CustomFamily<F>.self)
+    }
 
+    func extensionValidationIssues<F: ThemeExtension>(
+        for type: F.Type, selections: [ThemeModes] = []
+    ) -> [ThemeValidationIssue] {
+        let structuralIssues = extensionStructureValidationIssues(forKey: type.key)
+        guard structuralIssues.isEmpty else { return structuralIssues }
         do {
-            let tokens = try ThemeExtensionTokenCache.tokens(for: Extension.self, in: self) ?? [:]
+            guard let family = try family(type) else { return [] }
             var names = Set<String>()
             for modes in selections {
-                guard let name = modes[Extension.self], !name.isEmpty else {
-                    return [.init(
-                        path: "resolver.\(Extension.key)",
-                        message: "a named mode is required for the registered extension"
+                guard let name = modes[type], !name.isEmpty else {
+                    return family.issues + [.init(
+                        path: "resolver.\(type.key)",
+                        message: "a named mode is required for the selected family"
                     )]
                 }
                 names.insert(name)
             }
-            return modeIssues(tokens, family: Extension.key, names: names)
+            return family.issues + modeIssues(family.tokens, family: type.key, names: names)
         } catch {
-            return [ThemeValidationIssue(
-                path: Extension.key,
-                message: "does not match \(String(describing: Extension.Token.self)): "
-                    + themeDecodingDescription(error)
-            )]
+            return [.init(path: type.key, message: themeDecodingDescription(error))]
         }
-    }
-}
-
-nonisolated private struct ThemeExtensionTokenCacheKey: Hashable, Sendable {
-    let themeInstanceID: UUID
-    let overrideHash: Int
-    let extensionType: ObjectIdentifier
-    let alias: String?
-}
-
-nonisolated enum ThemeExtensionTokenCache {
-    // Extension tokens only promise Decodable. Share their encoded data and
-    // give each caller its own decoded values, including reference payloads.
-    private static let cache = BoundedCache<ThemeExtensionTokenCacheKey, Data>(countLimit: 128)
-
-    static func tokens<Extension: ThemeExtension>(
-        for _: Extension.Type,
-        in theme: RawTheme
-    ) throws -> [String: Extension.Token]? {
-        try decodeTokens(for: Extension.self, in: theme, alias: nil)
-    }
-
-    static func token<Extension: ThemeExtension>(
-        _ alias: String,
-        for _: Extension.Type,
-        in theme: RawTheme
-    ) throws -> Extension.Token? {
-        try decodeTokens(for: Extension.self, in: theme, alias: alias)?[alias]
-    }
-
-    private static func decodeTokens<Extension: ThemeExtension>(
-        for _: Extension.Type,
-        in theme: RawTheme,
-        alias: String?
-    ) throws -> [String: Extension.Token]? {
-        let key = ThemeExtensionTokenCacheKey(
-            themeInstanceID: theme.instanceID,
-            overrideHash: theme.overrideHash,
-            extensionType: ObjectIdentifier(Extension.self),
-            alias: alias
-        )
-        let data: Data
-        if let cached = cache[key] {
-            data = cached
-        } else {
-            guard var payload = theme.extensionPayloads[Extension.key] else { return nil }
-            if let alias, case let .object(tokens) = payload {
-                guard let token = tokens[alias] else { return nil }
-                payload = .object([alias: token])
-            }
-
-            data = try JSONEncoder().encode(payload)
-            cache[key] = data
-        }
-        return try JSONDecoder().decode([String: Extension.Token].self, from: data)
     }
 }

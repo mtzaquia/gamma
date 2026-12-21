@@ -209,10 +209,10 @@ struct CodeGeneratorTests {
             #expect(source.components(separatedBy: "static var coreBlack").count - 1 == 2)
             #expect(source.components(separatedBy: "static var onSurfaceLink").count - 1 == 2)
             #expect(source.contains(
-                "@_disfavoredOverload\n    static var coreBlack: Self"
+                "@_disfavoredOverload\n    nonisolated static var coreBlack: Self"
             ))
             #expect(source.contains(
-                "@_disfavoredOverload\n    static var onSurfaceLink: Self"
+                "@_disfavoredOverload\n    nonisolated static var onSurfaceLink: Self"
             ))
         }
     }
@@ -266,13 +266,13 @@ struct CodeGeneratorTests {
 
             let source = try GammaCodeGenerator.generate(inputURL: input, template: .tokens).source
 
-            #expect(source.contains("nonisolated enum Gradients: Sendable"))
+            #expect(source.contains("nonisolated enum Gradients: ThemeExtension"))
             #expect(source.contains(#"nonisolated public static let key = "gradients""#))
             #expect(source.contains("nonisolated enum BrandGroup: ThemeTokenGroup"))
             #expect(source.contains("typealias BrandAlias = Theme.Alias<BrandGroup>"))
             #expect(source.contains("Scope == Theme.Gradients"))
             #expect(source.contains("Scope == Theme.Gradients.BrandGroup"))
-            #expect(source.contains(#"static var brandHero: Self { Self(rawValue: "brand/hero") }"#))
+            #expect(source.contains(#"nonisolated static var brandHero: Self { Self(rawValue: "brand/hero") }"#))
             #expect(source.contains(#"static var brandSomething: Self { Self(rawValue: "brand/something") }"#))
         }
     }

@@ -80,8 +80,8 @@ nonisolated public struct ThemeOverrides: Decodable, Hashable, Sendable {
     ///
     /// - Throws: ``ThemeValidationError`` for a group mismatch or a coding error
     ///   when the supplied modes cannot be represented as JSON.
-    public mutating func set<S: ThemeAliasScope>(_ alias: Theme.Alias<S>, modes: [String: S.Family.Token.Mode]) throws
-    where S.Family: ThemeExtension, S.Family.Token.Mode: Encodable {
+    public mutating func set<S: ThemeAliasScope>(_ alias: Theme.Alias<S>, modes: [String: S.Family.Value]) throws
+    where S.Family: ThemeExtension, S.Family.Value: Encodable {
         let name = try key(alias)
         let data = try JSONEncoder().encode(modes)
         custom[S.Family.key, default: [:]][name] = try JSONDecoder().decode([String: ThemeJSONValue].self, from: data)
@@ -99,20 +99,20 @@ public extension View {
     /// Applies token replacements to readers in this subtree.
     ///
     /// A rejected batch logs a warning and leaves the inherited theme intact.
-    /// Use the throwing `RawTheme.applying(_:extensions:)` to handle errors directly.
+    /// Use the throwing `RawTheme.applying(_:modes:)` to handle errors directly.
     func themeOverrides(_ overrides: ThemeOverrides) -> some View {
         modifier(OverrideModifier(overrides: overrides))
     }
 }
 
 private struct OverrideModifier: ViewModifier {
-    @Environment(\.themeExtensions) private var extensions
+    @ThemeReader private var reader
     let overrides: ThemeOverrides
 
     func body(content: Content) -> some View {
-        content.transformEnvironment(\.theme) { @Sendable [overrides, families = extensions.values] theme in
+        content.transformEnvironment(\.theme) { @Sendable [overrides, modes = reader.selectedModes] theme in
             do {
-                theme = try theme.applying(overrides, extensions: families)
+                theme = try theme.applying(overrides, modes: modes)
                 ThemeDiagnostics.overridesApplied(theme, overrides: overrides)
             } catch {
                 ThemeDiagnostics.warn("[override] rejected", [String(describing: error)])
@@ -126,10 +126,10 @@ nonisolated public extension RawTheme {
     ///
     /// - Parameters:
     ///   - changes: Complete replacements covering every inherited mode of each changed token.
-    ///   - extensions: Custom families needed to decode and validate the changes.
-    /// - Throws: ``ThemeValidationError`` for unknown tokens, unregistered custom
+    ///   - modes: A selection containing all custom families changed by the batch.
+    /// - Throws: ``ThemeValidationError`` for unknown tokens, unselected custom
     ///   families, missing inherited modes or invalid mode values.
-    func applying(_ changes: ThemeOverrides, extensions: [any ThemeExtension.Type] = []) throws -> Self {
+    func applying(_ changes: ThemeOverrides, modes: ThemeModes = .init()) throws -> Self {
         guard changes != ThemeOverrides() else { return self }
         var issues: [ThemeValidationIssue] = []
         for (alias, modes) in changes.colors { Self.validateModes(modes, token: alias, issues: &issues) }
@@ -142,11 +142,11 @@ nonisolated public extension RawTheme {
         try replace(&result.fonts, changes.fonts, \.modes, "fonts")
         try replace(&result.units, changes.units, \.modes, "units")
 
-        let updated = extensions.filter { changes.custom[$0.key] != nil }
+        let updated = modes.families.map(\.type).filter { changes.custom[$0.key] != nil }
         for (family, entries) in changes.custom {
             guard updated.contains(where: { $0.key == family }),
-                  case var .object(tokens)? = result.extensionPayloads[family] else {
-                throw ThemeValidationError(["Unknown or unregistered family \(family)"])
+                  case var .object(tokens)? = result.extensionPayloads[family]?.json else {
+                throw ThemeValidationError(["Unknown or unselected family \(family)"])
             }
             for (name, modes) in entries {
                 guard case var .object(token)? = tokens[name], case let .object(old)? = token["modes"] else {
@@ -156,7 +156,7 @@ nonisolated public extension RawTheme {
                 token["modes"] = .object(modes)
                 tokens[name] = .object(token)
             }
-            result.extensionPayloads[family] = .object(tokens)
+            result.extensionPayloads[family] = ThemePayload(.object(tokens))
         }
 
         var hash = Hasher()

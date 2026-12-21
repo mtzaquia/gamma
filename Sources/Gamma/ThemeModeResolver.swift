@@ -93,7 +93,14 @@ nonisolated public struct ThemeModes: Hashable, Sendable {
     /// The mode used for numeric units.
     public var units: String
 
-    private var custom: [ObjectIdentifier: String] = [:]
+    struct Family: Hashable, Sendable {
+        let type: any ThemeExtension.Type
+        static func == (lhs: Self, rhs: Self) -> Bool { lhs.type == rhs.type }
+        func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(type)) }
+    }
+
+    private var custom: [Family: String] = [:]
+    var families: Dictionary<Family, String>.Keys { custom.keys }
 
     /// Creates a selection with no custom modes.
     ///
@@ -113,11 +120,11 @@ nonisolated public struct ThemeModes: Hashable, Sendable {
 
     /// The selected mode for a custom family, or `nil` if none is set.
     ///
-    /// Assigning `nil` removes the selection. Each registered family requires
-    /// a nonempty mode name that exists on every token in that family.
-    public subscript<Family: ThemeExtension>(_ family: Family.Type) -> String? {
-        get { custom[ObjectIdentifier(family)] }
-        set { custom[ObjectIdentifier(family)] = newValue }
+    /// Setting a mode also selects the family for validation and overrides.
+    /// Assigning `nil` removes the selection.
+    public subscript<F: ThemeExtension>(_ family: F.Type) -> String? {
+        get { custom[Family(type: family)] }
+        set { custom[Family(type: family)] = newValue }
     }
 }
 

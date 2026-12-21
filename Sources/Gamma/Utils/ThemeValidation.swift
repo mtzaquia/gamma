@@ -33,8 +33,7 @@ nonisolated extension RawTheme {
     ///
     /// - Parameters:
     ///   - data: The full JSON document from the server.
-    ///   - modes: Every selection the app can use. Defaults to the standard selection.
-    ///   - extensions: The concrete types of all nonempty custom families.
+    ///   - modes: All selections the app can use. Each must include every nonempty custom family.
     ///   - validatesFontAvailability: Pass false only while new faces await registration.
     /// - Returns: The validated theme, with a fresh identity even for a repeated ID.
     /// - Throws: ``ThemeValidationError`` for invalid JSON, an empty selection list,
@@ -42,7 +41,6 @@ nonisolated extension RawTheme {
     public func decodeVariant(
         from data: Data,
         modes: [ThemeModes] = [.init()],
-        extensions: [any ThemeExtension.Type] = [],
         validatesFontAvailability: Bool = true
     ) throws(ThemeValidationError) -> Self {
         let candidate: Self
@@ -56,7 +54,7 @@ nonisolated extension RawTheme {
             throw ThemeValidationError([themeDecodingDescription(error)])
         }
         try candidate.check(
-            against: self, selections: modes, extensions: extensions,
+            against: self, selections: modes,
             validatesFontAvailability: validatesFontAvailability
         )
         return candidate
@@ -66,8 +64,7 @@ nonisolated extension RawTheme {
     ///
     /// - Parameters:
     ///   - reference: A bundled theme with the exact aliases compiled into the app.
-    ///   - modes: One resolver selection. Repeat for each selection the app uses.
-    ///   - extensions: The concrete types of all nonempty custom families.
+    ///   - modes: One resolver selection including all custom families.
     ///   - validatesFontAvailability: Check selected faces in the current process.
     ///     Pass `false` while font registration is pending.
     /// - Throws: ``ThemeValidationError`` for alias differences, missing modes,
@@ -75,29 +72,28 @@ nonisolated extension RawTheme {
     public func validate(
         against reference: RawTheme,
         modes: ThemeModes = .init(),
-        extensions: [any ThemeExtension.Type] = [],
         validatesFontAvailability: Bool = true
     ) throws(ThemeValidationError) {
         try check(
-            against: reference, selections: [modes], extensions: extensions,
+            against: reference, selections: [modes],
             validatesFontAvailability: validatesFontAvailability
         )
     }
 
     private func check(
         against reference: RawTheme, selections: [ThemeModes],
-        extensions: [any ThemeExtension.Type], validatesFontAvailability: Bool
+        validatesFontAvailability: Bool
     ) throws(ThemeValidationError) {
         guard !selections.isEmpty else { throw ThemeValidationError(["Provide at least one mode selection"]) }
         let expected = reference.aliasContract
         let actual = aliasContract
         var errors = themeContractDifferences(expected: expected, actual: actual)
-        let registered = Set(extensions.map { $0.key })
-        for key in Set(actual.keys).subtracting(["colors", "fonts", "units"]).subtracting(registered).sorted() {
-            errors.append("Unregistered family \(key)")
+        let selected = Set(selections.flatMap(\.families).map { $0.type.key })
+        for key in Set(actual.keys).subtracting(["colors", "fonts", "units"]).subtracting(selected).sorted() {
+            errors.append("Unselected family \(key)")
         }
         let issues = validationIssues(
-            selections: selections, extensions: extensions, validatesFontAvailability: validatesFontAvailability
+            selections: selections, validatesFontAvailability: validatesFontAvailability
         )
         errors += Array(Set(issues)).sortedForDiagnostics().map(\.description)
         if !errors.isEmpty { throw ThemeValidationError(errors) }
@@ -106,7 +102,7 @@ nonisolated extension RawTheme {
     private var aliasContract: [String: Set<String>] {
         var aliases = ["colors": Set(colors.keys), "fonts": Set(fonts.keys), "units": Set(units.keys)]
         for (key, payload) in extensionPayloads where key != "assets" && key != "illustrations" {
-            guard case let .object(tokens) = payload else {
+            guard case let .object(tokens) = payload.json else {
                 aliases[key] = []
                 continue
             }
@@ -117,12 +113,12 @@ nonisolated extension RawTheme {
 
     func validationIssues(
         selections: [ThemeModes] = [],
-        extensions: [any ThemeExtension.Type] = [],
         validatesFontAvailability: Bool = true
     ) -> [ThemeValidationIssue] {
         // Built-in values were checked when decoded or overridden. Each family
         // only needs the union of the mode names used by all requested layouts.
-        var issues = extensions.flatMap { extensionValidationIssues(for: $0, selections: selections) }
+        let families = Set(selections.flatMap(\.families))
+        var issues = families.flatMap { extensionValidationIssues(for: $0.type, selections: selections) }
         var colorsNeeded = Set<String>()
         var fontsNeeded = Set<String>()
         var unitsNeeded = Set<String>()
@@ -155,7 +151,7 @@ nonisolated extension RawTheme {
         return issues
     }
 
-    func modeIssues<Token: ThemeExtensionToken>(
+    func modeIssues<Token: ThemeToken>(
         _ tokens: [String: Token], family: String, names: Set<String>,
         check: (Token.Mode, String) -> ThemeValidationIssue? = { _, _ in nil }
     ) -> [ThemeValidationIssue] {
@@ -179,7 +175,6 @@ nonisolated enum ThemeDiagnostics {
         let id: UUID
         let overrides: Int
         let modes: ThemeModes
-        let families: Set<ObjectIdentifier>
         let checkFonts: Bool
     }
 
@@ -191,17 +186,16 @@ nonisolated enum ThemeDiagnostics {
     static func validate(
         _ theme: RawTheme,
         modes: ThemeModes,
-        extensions: [any ThemeExtension.Type] = [],
         validatesFontAvailability: Bool = true
     ) {
         guard theme != .empty else { return }
         let key = Selection(
             id: theme.instanceID, overrides: theme.overrideHash, modes: modes,
-            families: Set(extensions.map(ObjectIdentifier.init)), checkFonts: validatesFontAvailability
+            checkFonts: validatesFontAvailability
         )
         guard checked.insert(key) else { return }
         let issues = theme.validationIssues(
-            selections: [modes], extensions: extensions, validatesFontAvailability: validatesFontAvailability
+            selections: [modes], validatesFontAvailability: validatesFontAvailability
         )
         if !issues.isEmpty {
             warn("[theme] validation failed", issues.map(\.description), themeID: theme.id)

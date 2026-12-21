@@ -48,7 +48,7 @@ dependencies: [
 ]
 ```
 
-This checkout contains unreleased Gamma 3 changes. See the [migration notes](CHANGELOG.md) for updated mode selection and custom family registration, or use the [2.1.2 documentation](https://github.com/mtzaquia/gamma/tree/v2.1.2) with the dependency above.
+This checkout contains unreleased Gamma 3 changes. See the [migration notes](CHANGELOG.md) for updated mode selection and custom family values, or use the [2.1.2 documentation](https://github.com/mtzaquia/gamma/tree/v2.1.2) with the dependency above.
 
 ## Five-minute start
 

@@ -132,8 +132,7 @@ struct ThemeResourceModifierTests {
         let view = ResourceUnitProbe { observations.append($0) }
             .theme(
                 ThemeResource(fileName: "Alternate.theme.json"), bundle: .module,
-                modeResolver: ResourceModeResolver(alternate: true),
-                extensions: [ResourceExtras.self]
+                modeResolver: ResourceModeResolver(alternate: true)
             )
             .environment(\.theme, inherited)
             .environment(\.themeFontsPending, true)
@@ -272,8 +271,7 @@ struct ThemeResourceModifierTests {
             ResourceUnitProbe { observations.append($0) }
                 .theme(
                     ThemeResource(fileName: "Alternate.theme.json"), bundle: .module,
-                    modeResolver: ResourceModeResolver(alternate: true, otherUnitMode: other),
-                    extensions: [ResourceExtras.self]
+                    modeResolver: ResourceModeResolver(alternate: true, otherUnitMode: other)
                 )
         }
         let controller = UIHostingController(rootView: root(other: false))
@@ -396,7 +394,6 @@ private struct ResourceSwitchingView: View {
                 ThemeResource(fileName: model.alternate ? "Alternate.theme.json" : "Modifier.theme.json"),
                 bundle: .module,
                 modeResolver: ResourceModeResolver(alternate: model.alternate, otherUnitMode: model.otherUnitMode),
-                extensions: model.alternate ? [ResourceExtras.self] : [],
                 fontURLs: fontURLs
             )
     }
@@ -420,10 +417,6 @@ private struct ResourceModeResolver: ThemeModeResolving {
 
 nonisolated private enum ResourceExtras: ThemeExtension {
     static let key = "resourceExtras"
-    nonisolated struct Token: ThemeExtensionToken {
-        let name: String
-        let group: String
-        let modes: [String: Int]
-    }
+    typealias Value = Int
 }
 #endif

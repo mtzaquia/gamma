@@ -33,11 +33,6 @@ nonisolated extension EnvironmentValues {
         set { self[ThemeModeResolverKey.self] = newValue }
     }
 
-    var themeExtensions: ThemeExtensionRegistrations {
-        get { self[ThemeExtensionsKey.self] }
-        set { self[ThemeExtensionsKey.self] = newValue }
-    }
-
     var themeFontsPending: Bool {
         get { self[ThemeFontRegistrationKey.self] }
         set { self[ThemeFontRegistrationKey.self] = newValue }
@@ -55,10 +50,6 @@ nonisolated private enum ThemeKey: EnvironmentKey {
 
 nonisolated private enum ThemeModeResolverKey: EnvironmentKey {
     static let defaultValue: any ThemeModeResolving = DefaultThemeModeResolver()
-}
-
-nonisolated private enum ThemeExtensionsKey: EnvironmentKey {
-    static let defaultValue = ThemeExtensionRegistrations.empty
 }
 
 nonisolated private enum ThemeFontRegistrationKey: EnvironmentKey {

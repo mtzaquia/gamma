@@ -34,7 +34,6 @@ nonisolated public struct ThemeProxy: DynamicProperty {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.theme) private var theme
     @Environment(\.themeModeResolver) private var modeResolver
-    @Environment(\.themeExtensions) private var themeExtensions
     @Environment(\.themeFontsPending) private var fontsPending
 
     private var snapshot: Snapshot?
@@ -48,7 +47,6 @@ nonisolated public struct ThemeProxy: DynamicProperty {
             theme: RawTheme,
             modeResolver: any ThemeModeResolving,
             context: ThemeModeContext,
-            extensions: ThemeExtensionRegistrations,
             fontsPending: Bool
         ) {
             self.theme = theme
@@ -57,7 +55,6 @@ nonisolated public struct ThemeProxy: DynamicProperty {
             ThemeDiagnostics.validate(
                 theme,
                 modes: modes,
-                extensions: extensions.values,
                 validatesFontAvailability: !fontsPending
             )
         }
@@ -72,7 +69,6 @@ nonisolated public struct ThemeProxy: DynamicProperty {
                 layoutDirection: layoutDirection,
                 horizontalSizeClass: horizontalSizeClass
             ),
-            extensions: themeExtensions,
             fontsPending: fontsPending
         )
     }
@@ -80,6 +76,8 @@ nonisolated public struct ThemeProxy: DynamicProperty {
     private var currentSnapshot: Snapshot {
         snapshot ?? makeSnapshot()
     }
+
+    var selectedModes: ThemeModes { currentSnapshot.modes }
 
     /// You do not initialise this entity directly. Use ``ThemeReader`` to acquire an instance instead.
     public init() {}
@@ -99,8 +97,8 @@ nonisolated public extension ThemeProxy {
     /// Resolves a consumer-defined alias to its selected mode payload.
     ///
     /// The active ``ThemeModeResolving`` implementation selects the mode name
-    /// for each custom family. This method decodes the token and returns that
-    /// mode's concrete payload type. Failures produce a Gamma resolution
+    /// for each custom family. Readers share the decoded family and return the
+    /// selected value. Failures produce a Gamma resolution
     /// diagnostic and return `nil`.
     ///
     /// - Parameter alias: The typed token alias to resolve.
@@ -108,7 +106,7 @@ nonisolated public extension ThemeProxy {
     ///   selection, or selected mode is unavailable or invalid.
     func resolve<Scope: ThemeAliasScope>(
         _ alias: Theme.Alias<Scope>
-    ) -> Scope.Family.Token.Mode?
+    ) -> Scope.Family.Value?
     where Scope.Family: ThemeExtension {
         let snapshot = currentSnapshot
 
@@ -117,7 +115,7 @@ nonisolated public extension ThemeProxy {
             return nil
         }
         do {
-            let raw = try ThemeExtensionTokenCache.token(alias.rawValue, for: Scope.Family.self, in: snapshot.theme)
+            let raw = try snapshot.theme.family(Scope.Family.self)?.tokens[alias.rawValue]
             return snapshot.token(raw, for: alias).flatMap { snapshot.mode(name, in: $0, for: alias) }
         } catch {
             snapshot.fail(alias, "the payload is invalid: \(themeDecodingDescription(error))")
@@ -181,10 +179,10 @@ nonisolated public extension ThemeProxy {
 }
 
 nonisolated private extension ThemeProxy.Snapshot {
-    func token<Scope>(
-        _ raw: Scope.Family.Token?,
+    func token<Scope, Token: ThemeToken>(
+        _ raw: Token?,
         for alias: Theme.Alias<Scope>
-    ) -> Scope.Family.Token? {
+    ) -> Token? {
         guard let raw else {
             fail(alias, "the token does not exist")
             return nil
@@ -196,11 +194,11 @@ nonisolated private extension ThemeProxy.Snapshot {
         return raw
     }
 
-    func mode<Scope>(
+    func mode<Scope, Token: ThemeToken>(
         _ name: String,
-        in token: Scope.Family.Token,
+        in token: Token,
         for alias: Theme.Alias<Scope>
-    ) -> Scope.Family.Token.Mode? {
+    ) -> Token.Mode? {
         guard let value = token.modes[name] else {
             fail(alias, "mode \(name) is missing")
             return nil

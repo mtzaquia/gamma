@@ -406,7 +406,7 @@ private extension GammaCodeGenerator {
                 writer.blankLine()
                 writer.block("public extension Theme") { writer in
                     writer.line("/// Identifies custom tokens under the \(swiftStringLiteral(family)) theme key.")
-                    writer.block("nonisolated enum \(familyType): Sendable") { writer in
+                    writer.block("nonisolated enum \(familyType): ThemeExtension") { writer in
                         writer.line("/// The top-level JSON key for this token family.")
                         writer.line("nonisolated public static let key = \(swiftStringLiteral(family))")
                     }
@@ -438,7 +438,7 @@ private extension GammaCodeGenerator {
                     writer.line("@_disfavoredOverload")
                 }
                 writer.line(
-                    "static var \(try tokenAccessor(token.key)): Self { "
+                    "nonisolated static var \(try tokenAccessor(token.key)): Self { "
                         + "Self(rawValue: \(swiftStringLiteral(token.key))) }"
                 )
             }
@@ -468,7 +468,7 @@ private extension GammaCodeGenerator {
                 for token in groups[group, default: []].sorted(by: { $0.key < $1.key }) {
                     writer.docComment(description: token.description, key: token.key)
                     writer.line(
-                        "static var \(try tokenAccessor(token.key)): Self { "
+                        "nonisolated static var \(try tokenAccessor(token.key)): Self { "
                             + "Self(rawValue: \(swiftStringLiteral(token.key))) }"
                     )
                 }

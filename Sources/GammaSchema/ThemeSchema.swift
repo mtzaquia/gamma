@@ -22,6 +22,9 @@
 
 import CoreGraphics
 import Foundation
+#if canImport(os)
+import os
+#endif
 
 package func themeDecodingDescription(_ error: any Error) -> String {
     switch error {
@@ -144,6 +147,33 @@ package struct ThemeValidationIssue: Hashable, Sendable, CustomStringConvertible
     }
 }
 
+/// The raw family and its typed views have the same lifetime. Replacing the
+/// family creates a new cache, while unrelated overrides share the original.
+package struct ThemePayload: Sendable {
+    package let json: ThemeJSONValue
+
+    package init(_ json: ThemeJSONValue) { self.json = json }
+
+#if canImport(os)
+    // Only the SwiftUI runtime asks for app-defined values. The standalone
+    // generator reads the JSON metadata on every host.
+    private let views = OSAllocatedUnfairLock(initialState: [ObjectIdentifier: any Sendable]())
+
+    package func decoded<T: Decodable & Sendable>(_ type: T.Type) throws -> T {
+        let key = ObjectIdentifier(type)
+        if let value = views.withLock({ $0[key] as? T }) { return value }
+
+        // Decode outside the lock. A concurrent first read can race to publish.
+        let value = try JSONDecoder().decode(type, from: JSONEncoder().encode(json))
+        return views.withLock { values in
+            if let stored = values[key] as? T { return stored }
+            values[key] = value
+            return value
+        }
+    }
+#endif
+}
+
 /// The decoded representation of a design-system theme payload.
 public struct RawTheme: Decodable, Identifiable, Hashable, Sendable {
     /// A logical identifier supplied by the theme producer.
@@ -153,7 +183,7 @@ public struct RawTheme: Decodable, Identifiable, Hashable, Sendable {
     package var colors: [String: RawColor]
     package var fonts: [String: RawFont]
     package var units: [String: RawUnit]
-    package var extensionPayloads: [String: ThemeJSONValue]
+    package var extensionPayloads: [String: ThemePayload]
 
     /// Distinguishes separately decoded payloads even when their logical IDs match.
     package let instanceID: UUID
@@ -176,7 +206,7 @@ public struct RawTheme: Decodable, Identifiable, Hashable, Sendable {
         let reservedKeys = Set(CodingKeys.allCases.map(\.rawValue))
         extensionPayloads = [:]
         for key in rootContainer.allKeys where !reservedKeys.contains(key.stringValue) {
-            extensionPayloads[key.stringValue] = try rootContainer.decode(ThemeJSONValue.self, forKey: key)
+            extensionPayloads[key.stringValue] = ThemePayload(try rootContainer.decode(ThemeJSONValue.self, forKey: key))
         }
         instanceID = UUID()
         overrideHash = 0
@@ -198,7 +228,7 @@ public struct RawTheme: Decodable, Identifiable, Hashable, Sendable {
         colors: [String: RawColor],
         fonts: [String: RawFont],
         units: [String: RawUnit],
-        extensionPayloads: [String: ThemeJSONValue] = [:],
+        extensionPayloads: [String: ThemePayload] = [:],
         instanceID: UUID = UUID(),
         overrideHash: Int = 0
     ) {
@@ -487,12 +517,12 @@ package extension RawTheme {
         }
     }
 
-    /// Common metadata checks for generated and registered families. Unregistered
+    /// Common metadata checks for generated and selected families. Unselected
     /// families stay opaque when loading a theme directly.
     func extensionStructureValidationIssues(forKey key: String) -> [ThemeValidationIssue] {
         guard !key.isEmpty else { return [.init(path: "extensions", message: "extension key must not be empty")] }
-        guard let payload = extensionPayloads[key] else {
-            return [.init(path: key, message: "registered extension payload is missing")]
+        guard let payload = extensionPayloads[key]?.json else {
+            return [.init(path: key, message: "selected family payload is missing")]
         }
         guard case let .object(tokens) = payload else {
             return [.init(path: key, message: "expected a keyed token dictionary")]
