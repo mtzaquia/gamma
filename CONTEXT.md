@@ -69,4 +69,12 @@ python3 -B Tests/Integration/verify_theme_variants.py
 python3 -B Tests/Integration/verify_assets.py
 ```
 
+To include Xcode incremental builds in the asset suite, pick an iOS simulator from `xcodebuildmcp simulator list` and run the following command with its ID.
+
+```sh
+python3 -B Tests/Integration/verify_assets.py --simulator-id "$SIMULATOR_ID"
+```
+
+The test uses a temporary copy of SampleApp and one DerivedData directory for three builds. It checks that renaming a nested image set replaces the old alias and that deleting both generated Swift files causes Xcode to restore them on the next build.
+
 For UIKit behavior, run `Gamma-Package` on an iOS simulator. Run `SampleAppUITests` from [the sample project](SampleApp/SampleApp.xcodeproj) for the five interactive scenarios. Check watchOS separately when changing a platform-specific path.

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Verify public asset access from a separate SwiftPM client on macOS."""
+"""Verify SwiftPM asset access and, with --simulator-id, incremental SampleApp builds."""
 
+import argparse
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 
 from verify_theme_variants import swift
@@ -95,9 +97,57 @@ print("Loaded artwork")
     main.write_text(valid.replace("iconsThemeSpark", "themeSpark"))
     assert "Loaded artwork" in swift(package, "run", "Client")
     assert "iconsThemeSpark" not in generated.read_text()
-    print("PASS: changing a namespace regenerates aliases and preserves image loading")
+    print("PASS: changing a namespace regenerates aliases and preserves image loading", flush=True)
+
+
+def verify_sample_app(root, simulator_id):
+    gamma = Path(__file__).resolve().parents[2]
+    # Preserve the project's ../../Gamma package reference without editing the checkout.
+    (root / "Gamma").symlink_to(gamma, target_is_directory=True)
+    sample = root / "Consumer/SampleApp"
+    shutil.copytree(gamma / "SampleApp", sample, ignore=shutil.ignore_patterns("xcuserdata", "build", "DerivedData"))
+    derived = root / "DerivedData"
+
+    def build():
+        result = subprocess.run([
+            "xcodebuildmcp", "simulator", "build",
+            "--project-path", sample / "SampleApp.xcodeproj", "--scheme", "SampleApp",
+            "--simulator-id", simulator_id, "--derived-data-path", derived,
+        ], cwd=sample, text=True, capture_output=True, timeout=300)
+        if result.returncode:
+            raise RuntimeError(result.stdout + result.stderr)
+
+    icons = sample / "SampleApp/Assets.xcassets/Icons"
+    before = icons / "Nested/gamma-before.imageset"
+    after = before.with_name("gamma-after.imageset")
+    shutil.copytree(icons / "theme-spark.imageset", before)
+    build()
+    outputs = derived / "Build/Intermediates.noindex/BuildToolPluginIntermediates"
+    assets, = outputs.rglob("Gamma+Assets.generated.swift")
+    tokens = assets.with_name("Gamma+Tokens.generated.swift")
+    original_tokens = tokens.read_bytes()
+    assert "gammaBefore" in assets.read_text() and "gammaAfter" not in assets.read_text()
+
+    before.rename(after)
+    build()
+    renamed = assets.read_text()
+    assert "gammaAfter" in renamed and "gammaBefore" not in renamed, "Nested rename left stale aliases"
+    print("PASS: incremental SampleApp build replaces the renamed nested image alias", flush=True)
+
+    assets.unlink()
+    tokens.unlink()
+    build()
+    assert assets.read_text() == renamed, "Restored asset aliases differ after the rename"
+    assert tokens.read_bytes() == original_tokens, "Restored token aliases differ from the original output"
+    print("PASS: incremental SampleApp build restores both deleted plugin outputs")
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--simulator-id", help="Also build SampleApp with xcodebuildmcp for this iOS simulator")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="gamma-assets-") as directory:
-        verify(Path(directory).resolve())
+        root = Path(directory).resolve()
+        verify(root / "SwiftPM")
+        if args.simulator_id:
+            verify_sample_app(root, args.simulator_id)
