@@ -51,7 +51,7 @@ actor Registrar {
 
     static func registerFonts(at urls: [URL]) async {
         let issues = await shared.register(urls)
-        ThemeDiagnostics.fontRegistrationFailed(issues)
+        ThemeDiagnostics.warn("[font] registration failed", issues.map(\.description))
     }
 
     func register(_ urls: [URL]) -> [FontRegistrationIssue] {

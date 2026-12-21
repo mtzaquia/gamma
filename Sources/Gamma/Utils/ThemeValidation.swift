@@ -22,20 +22,46 @@
 
 import GammaSchema
 import Foundation
-import os
 
 package typealias ThemeValidationIssue = GammaSchema.ThemeValidationIssue
 
-/// Recoverable validation failures encountered before publishing theme data.
-nonisolated public struct ThemeValidationError: Error, CustomStringConvertible, Sendable {
-    /// The schema, contract or mode failures encountered.
-    public let issues: [String]
-    /// One diagnostic per line.
-    public var description: String { issues.joined(separator: "\n") }
-    init(_ issues: [String]) { self.issues = issues }
-}
+/// Recoverable failures reported before publishing a theme or override.
+public typealias ThemeValidationError = GammaSchema.ThemeValidationError
 
 nonisolated extension RawTheme {
+    /// Decodes a full replacement against this reference theme before publication.
+    ///
+    /// - Parameters:
+    ///   - data: The full JSON document from the server.
+    ///   - modes: Every selection the app can use. Defaults to the standard selection.
+    ///   - extensions: The concrete types of all nonempty custom families.
+    ///   - validatesFontAvailability: Pass false only while new faces await registration.
+    /// - Returns: The validated theme, with a fresh identity even for a repeated ID.
+    /// - Throws: ``ThemeValidationError`` for invalid JSON, an empty selection list,
+    ///   or any schema, alias, mode, extension or font failure.
+    public func decodeVariant(
+        from data: Data,
+        modes: [ThemeModes] = [.init()],
+        extensions: [any ThemeExtension.Type] = [],
+        validatesFontAvailability: Bool = true
+    ) throws(ThemeValidationError) -> Self {
+        let candidate: Self
+        do {
+            candidate = try JSONDecoder().decode(Self.self, from: data)
+        } catch {
+            if case let DecodingError.dataCorrupted(context) = error,
+               let validation = context.underlyingError as? ThemeValidationError {
+                throw validation
+            }
+            throw ThemeValidationError([themeDecodingDescription(error)])
+        }
+        try candidate.check(
+            against: self, selections: modes, extensions: extensions,
+            validatesFontAvailability: validatesFontAvailability
+        )
+        return candidate
+    }
+
     /// Checks a complete downloaded theme against an app-owned reference before installation.
     ///
     /// - Parameters:
@@ -51,7 +77,18 @@ nonisolated extension RawTheme {
         modes: ThemeModes = .init(),
         extensions: [any ThemeExtension.Type] = [],
         validatesFontAvailability: Bool = true
-    ) throws {
+    ) throws(ThemeValidationError) {
+        try check(
+            against: reference, selections: [modes], extensions: extensions,
+            validatesFontAvailability: validatesFontAvailability
+        )
+    }
+
+    private func check(
+        against reference: RawTheme, selections: [ThemeModes],
+        extensions: [any ThemeExtension.Type], validatesFontAvailability: Bool
+    ) throws(ThemeValidationError) {
+        guard !selections.isEmpty else { throw ThemeValidationError(["Provide at least one mode selection"]) }
         let expected = reference.aliasContract
         let actual = aliasContract
         var errors = themeContractDifferences(expected: expected, actual: actual)
@@ -59,9 +96,10 @@ nonisolated extension RawTheme {
         for key in Set(actual.keys).subtracting(["colors", "fonts", "units"]).subtracting(registered).sorted() {
             errors.append("Unregistered family \(key)")
         }
-        errors += validationIssues(
-            modes: modes, extensions: extensions, validatesFontAvailability: validatesFontAvailability
-        ).map(\.description)
+        let issues = validationIssues(
+            selections: selections, extensions: extensions, validatesFontAvailability: validatesFontAvailability
+        )
+        errors += Array(Set(issues)).sortedForDiagnostics().map(\.description)
         if !errors.isEmpty { throw ThemeValidationError(errors) }
     }
 
@@ -78,77 +116,77 @@ nonisolated extension RawTheme {
     }
 
     func validationIssues(
-        modes: ThemeModes? = nil,
+        selections: [ThemeModes] = [],
         extensions: [any ThemeExtension.Type] = [],
         validatesFontAvailability: Bool = true
     ) -> [ThemeValidationIssue] {
-        var issues = schemaValidationIssues()
-        issues.append(contentsOf: extensions.flatMap {
-            extensionValidationIssues(for: $0, modes: modes)
-        })
-
-        guard let modes else {
-            return issues.sortedForDiagnostics()
-        }
-
-        let colorSelection = modes.colors
-        let fontSelection = modes.fonts
-        let unitSelection = modes.units
-
-        func requireName(_ name: String, at path: String) {
+        // Built-in values were checked when decoded or overridden. Each family
+        // only needs the union of the mode names used by all requested layouts.
+        var issues = extensions.flatMap { extensionValidationIssues(for: $0, selections: selections) }
+        var colorsNeeded = Set<String>()
+        var fontsNeeded = Set<String>()
+        var unitsNeeded = Set<String>()
+        func require(_ name: String, at path: String, in names: inout Set<String>) {
             if name.isEmpty {
-                issues.append(.init(path: path, message: "mode name must not be empty"))
+                issues.append(.init(path: "resolver.\(path)", message: "mode name must not be empty"))
+            } else {
+                names.insert(name)
             }
         }
-        requireName(colorSelection.light, at: "resolver.colors.light")
-        requireName(colorSelection.dark, at: "resolver.colors.dark")
-        requireName(fontSelection.primary, at: "resolver.fonts.primary")
-        requireName(unitSelection, at: "resolver.units")
-        for (index, name) in fontSelection.cascades.enumerated() {
-            requireName(name, at: "resolver.fonts.cascades[\(index)]")
-        }
-
-        let colorModes = Set([colorSelection.light, colorSelection.dark]).subtracting([""])
-        let fontModes = Set([fontSelection.primary] + fontSelection.cascades).subtracting([""])
-        for (token, color) in colors {
-            for mode in colorModes {
-                if color.modes[mode] == nil {
-                    issues.append(.init(path: "colors.\(token).modes.\(mode)", message: "mode selected by the resolver is missing"))
-                }
+        for modes in selections {
+            require(modes.colors.light, at: "colors.light", in: &colorsNeeded)
+            require(modes.colors.dark, at: "colors.dark", in: &colorsNeeded)
+            require(modes.fonts.primary, at: "fonts.primary", in: &fontsNeeded)
+            for (index, name) in modes.fonts.cascades.enumerated() {
+                require(name, at: "fonts.cascades[\(index)]", in: &fontsNeeded)
             }
+            require(modes.units, at: "units", in: &unitsNeeded)
         }
-
-        for (token, font) in fonts {
-            for mode in fontModes {
-                guard let value = font.modes[mode] else {
-                    issues.append(.init(path: "fonts.\(token).modes.\(mode)", message: "mode selected by the resolver is missing"))
-                    continue
-                }
-
-                if validatesFontAvailability,
-                   ThemeFont.face(named: value.fontName, size: value.fontSize) == nil {
-                    issues.append(.init(
-                        path: "fonts.\(token).modes.\(mode).fontName",
-                        message: "PostScript name \(value.fontName.inspecting) is not available to this process"
-                    ))
-                }
-            }
+        issues += modeIssues(colors, family: "colors", names: colorsNeeded)
+        issues += modeIssues(units, family: "units", names: unitsNeeded)
+        issues += modeIssues(fonts, family: "fonts", names: fontsNeeded) { value, path in
+            guard validatesFontAvailability, ThemeFont.face(named: value.fontName, size: value.fontSize) == nil
+            else { return nil }
+            return .init(
+                path: "\(path).fontName",
+                message: "PostScript name \(value.fontName.debugDescription) is not available to this process"
+            )
         }
-
-        for (token, unit) in units where !unitSelection.isEmpty && unit.modes[unitSelection] == nil {
-            issues.append(.init(
-                path: "units.\(token).modes.\(unitSelection)",
-                message: "mode selected by the resolver is missing"
-            ))
-        }
-
-        return issues.sortedForDiagnostics()
+        return issues
     }
 
+    func modeIssues<Token: ThemeExtensionToken>(
+        _ tokens: [String: Token], family: String, names: Set<String>,
+        check: (Token.Mode, String) -> ThemeValidationIssue? = { _, _ in nil }
+    ) -> [ThemeValidationIssue] {
+        var issues = [ThemeValidationIssue]()
+        for (alias, token) in tokens {
+            for name in names {
+                let path = "\(family).\(alias).modes.\(name)"
+                guard let value = token.modes[name] else {
+                    issues.append(.init(path: path, message: "mode selected by the resolver is missing"))
+                    continue
+                }
+                if let issue = check(value, path) { issues.append(issue) }
+            }
+        }
+        return issues
+    }
 }
 
 nonisolated enum ThemeDiagnostics {
-    private nonisolated static let reportedKeys = OSAllocatedUnfairLock(initialState: Set<String>())
+    private struct Selection: Hashable, Sendable {
+        let id: UUID
+        let overrides: Int
+        let modes: ThemeModes
+        let families: Set<ObjectIdentifier>
+        let checkFonts: Bool
+    }
+
+    private static let checked = BoundedCache<Selection, Bool>(countLimit: 128)
+    private static let warnings = BoundedCache<Int, Bool>(countLimit: 128)
+
+    static var recordCounts: (checks: Int, warnings: Int) { (checked.count, warnings.count) }
 
     static func validate(
         _ theme: RawTheme,
@@ -157,145 +195,49 @@ nonisolated enum ThemeDiagnostics {
         validatesFontAvailability: Bool = true
     ) {
         guard theme != .empty else { return }
-
-        let key = validationKey(
-            theme: theme,
-            modes: modes,
-            extensions: extensions,
-            validatesFontAvailability: validatesFontAvailability
+        let key = Selection(
+            id: theme.instanceID, overrides: theme.overrideHash, modes: modes,
+            families: Set(extensions.map(ObjectIdentifier.init)), checkFonts: validatesFontAvailability
         )
-        guard markReported(key) else { return }
-
+        guard checked.insert(key) else { return }
         let issues = theme.validationIssues(
-            modes: modes,
-            extensions: extensions,
-            validatesFontAvailability: validatesFontAvailability
-        ).uniqueSortedForDiagnostics()
-
-        guard !issues.isEmpty else {
-            gammaLog.gammaDebug(
-                theme.overrideHash != 0
-                    ? .overridesValidated(
-                        themeID: theme.id,
-                        colors: theme.colors.count,
-                        fonts: theme.fonts.count,
-                        units: theme.units.count
-                    )
-                    : .themeValidated(
-                        themeID: theme.id,
-                        colors: theme.colors.count,
-                        fonts: theme.fonts.count,
-                        units: theme.units.count
-                    )
-            )
-            return
-        }
-
-        reportFailure(
-            consolidatedMessage(
-                heading: "[theme] ⚠ validation failed | id=\(theme.id) issues=\(issues.count)",
-                issues: issues
-            )
+            selections: [modes], extensions: extensions, validatesFontAvailability: validatesFontAvailability
         )
+        if !issues.isEmpty {
+            warn("[theme] validation failed", issues.map(\.description), themeID: theme.id)
+        } else {
+            gammaLog.gammaDebug(.validated(
+                themeID: theme.id, isOverride: theme.overrideHash != 0,
+                colors: theme.colors.count, fonts: theme.fonts.count, units: theme.units.count
+            ))
+        }
     }
+
+#if DEBUG
+    private static let applied = BoundedCache<Int, Bool>(countLimit: 128)
+#endif
 
     static func overridesApplied(_ theme: RawTheme, overrides: ThemeOverrides) {
-        let key = "overrides|\(theme.instanceID)|\(theme.overrideHash)"
-        guard markReported(key) else { return }
-        gammaLog.gammaDebug(.overridesApplied(
-            themeID: theme.id,
-            colors: overrides.colors.count,
-            fonts: overrides.fonts.count,
-            units: overrides.units.count,
-            extensions: overrides.custom.values.reduce(0) { $0 + $1.count }
-        ))
-    }
-
-    static func fontRegistrationFailed(_ issues: [FontRegistrationIssue]) {
-        let issues = Array(Set(issues)).sorted {
-            if $0.fileName == $1.fileName {
-                $0.reason < $1.reason
-            } else {
-                $0.fileName < $1.fileName
-            }
-        }
-        guard !issues.isEmpty else { return }
-
-        let key = "font-registration|" + issues.map(\.description).joined(separator: "|")
-        guard markReported(key) else { return }
-
-        reportFailure(
-            (["[font] ⚠ registration failed | issues=\(issues.count)"]
-                + issues.map { "  • \($0.description)" })
-                .joined(separator: "\n")
-        )
-    }
-
-    static func resolutionFailure(
-        kind: String,
-        alias: String,
-        themeInstanceID: UUID,
-        detail: String
-    ) {
-        guard themeInstanceID != RawTheme.empty.instanceID else { return }
-
-        let key = "resolution|\(themeInstanceID)|\(kind)|\(alias)|\(detail)"
-        guard markReported(key) else { return }
-        reportFailure("[resolve] ⚠ \(kind) token \(alias.inspecting) could not be resolved | \(detail)")
-    }
-
-    private static func validationKey(
-        theme: RawTheme,
-        modes: ThemeModes,
-        extensions: [any ThemeExtension.Type],
-        validatesFontAvailability: Bool
-    ) -> String {
-        let extensionIdentity = extensions
-            .map { "\(ObjectIdentifier($0))" }
-            .sorted()
-            .joined(separator: ",")
-        return "validation|\(theme.instanceID)|\(theme.overrideHash)"
-            + "|\(modes.hashValue)|\(extensionIdentity)"
-            + "|fonts=\(validatesFontAvailability)"
-    }
-
-    private static func markReported(_ key: String) -> Bool {
-        reportedKeys.withLock { $0.insert(key).inserted }
-    }
-
-    private static func reportFailure(_ message: String) {
-        gammaLog.gammaWarning(message)
 #if DEBUG
-        assertionFailure(message)
+        guard Gamma.debug != .off, applied.insert(theme.hashValue) else { return }
+        gammaLog.gammaDebug(.overridesApplied(
+            themeID: theme.id, colors: overrides.colors.count, fonts: overrides.fonts.count,
+            units: overrides.units.count, extensions: overrides.custom.values.reduce(0) { $0 + $1.count }
+        ))
 #endif
     }
 
-    private static func consolidatedMessage(
-        heading: String,
-        issues: [ThemeValidationIssue]
-    ) -> String {
-        ([heading] + issues.map { "  • \($0.description)" }).joined(separator: "\n")
-    }
-}
-
-nonisolated private extension Array where Element == ThemeValidationIssue {
-    func sortedForDiagnostics() -> Self {
-        sorted {
-            if $0.path == $1.path {
-                $0.message < $1.message
-            } else {
-                $0.path < $1.path
-            }
-        }
-    }
-
-    func uniqueSortedForDiagnostics() -> Self {
-        Array(Set(self)).sortedForDiagnostics()
-    }
-}
-
-nonisolated private extension String {
-    var inspecting: String {
-        "\"\(self)\""
+    static func warn(_ heading: String, _ details: [String], themeID: String? = nil) {
+        guard !details.isEmpty else { return }
+        let lines = Set(details).sorted()
+        // Fingerprints only suppress duplicate logs. They never decide validity
+        // and avoid retaining arbitrary strings from downloaded payloads.
+        var fingerprint = Hasher()
+        fingerprint.combine(heading)
+        fingerprint.combine(themeID)
+        fingerprint.combine(lines)
+        guard warnings.insert(fingerprint.finalize()) else { return }
+        let context = themeID.map { "theme=\($0)\n" } ?? ""
+        gammaLog.gammaWarning(heading, details: context + lines.joined(separator: "\n"))
     }
 }

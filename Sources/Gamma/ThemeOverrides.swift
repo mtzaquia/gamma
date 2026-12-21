@@ -115,7 +115,7 @@ private struct OverrideModifier: ViewModifier {
                 theme = try theme.applying(overrides, extensions: families)
                 ThemeDiagnostics.overridesApplied(theme, overrides: overrides)
             } catch {
-                gammaLog.gammaWarning("[override] rejected | \(error)")
+                ThemeDiagnostics.warn("[override] rejected", [String(describing: error)])
             }
         }
     }
@@ -135,7 +135,7 @@ nonisolated public extension RawTheme {
         for (alias, modes) in changes.colors { Self.validateModes(modes, token: alias, issues: &issues) }
         for (alias, modes) in changes.fonts { Self.validateModes(modes, token: alias, issues: &issues) }
         for (alias, modes) in changes.units { Self.validateModes(modes, token: alias, issues: &issues) }
-        guard issues.isEmpty else { throw ThemeValidationError(issues.map(\.description)) }
+        guard issues.isEmpty else { throw ThemeValidationError(issues.sortedForDiagnostics().map(\.description)) }
 
         var result = self
         try replace(&result.colors, changes.colors, \.modes, "colors")
@@ -163,8 +163,8 @@ nonisolated public extension RawTheme {
         hash.combine(overrideHash)
         hash.combine(changes)
         result.overrideHash = hash.finalize()
-        issues = updated.flatMap { result.extensionValidationIssues(for: $0, modes: nil) }
-        guard issues.isEmpty else { throw ThemeValidationError(issues.map(\.description)) }
+        issues = updated.flatMap { result.extensionValidationIssues(for: $0) }
+        guard issues.isEmpty else { throw ThemeValidationError(issues.sortedForDiagnostics().map(\.description)) }
         return result
     }
 

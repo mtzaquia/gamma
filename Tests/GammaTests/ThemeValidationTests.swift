@@ -40,7 +40,7 @@ struct ThemeValidationTests {
             units: "default"
         )
 
-        #expect(theme.validationIssues(modes: modes).isEmpty)
+        #expect(theme.validationIssues(selections: [modes]).isEmpty)
     }
 
     @Test("Malformed theme schemas are rejected with consolidated paths")
@@ -178,7 +178,7 @@ struct ThemeValidationTests {
             units: "tablet"
         )
 
-        let paths = Set(theme.validationIssues(modes: modes).map(\.path))
+        let paths = Set(theme.validationIssues(selections: [modes]).map(\.path))
 
         #expect(paths.contains("colors.content/text.modes.day"))
         #expect(paths.contains("colors.content/text.modes.night"))
@@ -199,10 +199,10 @@ struct ThemeValidationTests {
             units: "default"
         )
 
-        let issues = theme.validationIssues(modes: modes)
+        let issues = theme.validationIssues(selections: [modes])
             .filter { $0.path.hasSuffix(".fontName") }
         let pendingIssues = theme.validationIssues(
-            modes: modes,
+            selections: [modes],
             validatesFontAvailability: false
         )
             .filter { $0.path.hasSuffix(".fontName") }

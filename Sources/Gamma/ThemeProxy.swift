@@ -101,7 +101,7 @@ nonisolated public extension ThemeProxy {
     /// The active ``ThemeModeResolving`` implementation selects the mode name
     /// for each custom family. This method decodes the token and returns that
     /// mode's concrete payload type. Failures produce a Gamma resolution
-    /// diagnostic and return `nil` in release builds.
+    /// diagnostic and return `nil`.
     ///
     /// - Parameter alias: The typed token alias to resolve.
     /// - Returns: The selected mode payload, or `nil` when the family, token,
@@ -186,7 +186,7 @@ nonisolated private extension ThemeProxy.Snapshot {
         for alias: Theme.Alias<Scope>
     ) -> Scope.Family.Token? {
         guard let raw else {
-            fail(alias, "the token does not exist in theme \(theme.id)")
+            fail(alias, "the token does not exist")
             return nil
         }
         if let group = Scope.groupName, raw.group != group {
@@ -209,8 +209,11 @@ nonisolated private extension ThemeProxy.Snapshot {
     }
 
     func fail<Scope>(_ alias: Theme.Alias<Scope>, _ detail: String) {
-        ThemeDiagnostics.resolutionFailure(
-            kind: Scope.Family.key, alias: alias.rawValue, themeInstanceID: theme.instanceID, detail: detail
+        guard theme != .empty else { return }
+        ThemeDiagnostics.warn(
+            "[resolve] token unavailable",
+            ["\(Scope.Family.key).\(alias.rawValue.debugDescription): \(detail)"],
+            themeID: theme.id
         )
     }
 }

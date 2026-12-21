@@ -28,7 +28,7 @@ AppRoot()
 | `extensions: [ThemeExtensionRegistration(Theme.Gradients.self)]` | Pass `extensions: [Theme.Gradients.self]` to the theme modifier. Stored registration arrays use `[any ThemeExtension.Type]`. |
 | `ThemeExtension.Selection` | Custom selections use `String`. Remove the associated type and any `Selection == String` constraints. The decoded payload remains `Token.Mode`. |
 | Generic helpers using `ThemeExtension` for all families | Use `ThemeTokenFamily` for shared code. Keep `ThemeExtension` for custom families. |
-| `theme.resolve(unitAlias)` | Use `theme.unit(unitAlias)`. It returns a nonoptional `CGFloat` with a fallback of `0` on failure in Release. `resolve(_:)` accepts only custom families. |
+| `theme.resolve(unitAlias)` | Use `theme.unit(unitAlias)`. It returns a nonoptional `CGFloat` with a fallback of `0` in both Debug and Release. `resolve(_:)` accepts only custom families. |
 
 `ThemeModeResolving` now requires `Sendable` and a nonisolated `modes(for:)`. Remove `cacheIdentity`. Read main-actor state in the installing view and pass those values to the resolver. An ordinary value-type resolver with immutable, sendable inputs needs no extra annotations.
 
@@ -47,7 +47,9 @@ CampaignCard().themeOverrides(campaign)
 
 The [override JSON format](docs/overrides.md) stays the same. Each replacement must cover every inherited mode. Invalid replacements reject the entire batch and leave the parent intact. Use `try parent.applying(campaign)` to handle rejection explicitly.
 
-For [complete server themes](docs/tokens.md#server-provided-themes-and-fonts), call `try candidate.validate(against: bundledTheme)` before publishing. This checks exact alias compatibility, selected modes and font availability. Pass custom selections and registered families when applicable.
+For [complete server themes](docs/tokens.md#server-provided-themes-and-fonts), use `active = try bundledTheme.decodeVariant(from: data)`. If validation throws `ThemeValidationError`, the current theme stays in place. Pass every resolver selection in `modes:` and register custom families in `extensions:`. For an already decoded theme, `try candidate.validate(against: bundledTheme)` checks one selection.
+
+Missing modes, token resolution failures and font registration failures now produce [warnings and fallbacks](docs/diagnostics.md) in both Debug and Release. Gamma bounds the history of recent checks and warnings. Explicit validation always runs.
 
 ## Font registration and rendering
 

@@ -168,7 +168,7 @@ HighContrastRoot()
 
 The variants share one set of aliases. Each must define the same full keys and groups for colors, fonts, units, and nonempty custom families. Gamma reports missing and extra keys with both file paths. See [Multiple themes](code-generation.md#multiple-themes) for copied folders and CLI generation.
 
-For a [server-provided theme](tokens.md#server-provided-themes-and-fonts), decode the JSON as `RawTheme`, then call `try candidate.validate(against: bundledTheme)` before installing it. Decoding checks the built-in schema. The separate validation step compares aliases against the bundled reference and checks the selected modes.
+For a [server-provided theme](tokens.md#server-provided-themes-and-fonts), call `try bundledTheme.decodeVariant(from: data)`. It checks the built-in schema, the exact alias contract and the selected modes before returning a theme.
 
 ## Isolation and platform boundary
 

@@ -29,9 +29,9 @@ public enum Gamma {
     nonisolated public enum DebugLogLevel: Equatable, Sendable {
         /// Disables optional debug logs. Validation warnings are still emitted.
         case off
-        /// Logs theme installation and override activity.
+        /// Logs applied overrides.
         case normal
-        /// Includes successful validation and resolution details.
+        /// Includes successful validation and font registration.
         case trace
     }
 
@@ -52,13 +52,12 @@ nonisolated let gammaLog = Logger(
 nonisolated enum GammaLogEvent {
     case fontRegistered(fileName: String, postScriptName: String)
     case overridesApplied(themeID: String, colors: Int, fonts: Int, units: Int, extensions: Int)
-    case themeValidated(themeID: String, colors: Int, fonts: Int, units: Int)
-    case overridesValidated(themeID: String, colors: Int, fonts: Int, units: Int)
+    case validated(themeID: String, isOverride: Bool, colors: Int, fonts: Int, units: Int)
 
     var logLevel: Gamma.DebugLogLevel {
         switch self {
         case .overridesApplied: .normal
-        case .fontRegistered, .themeValidated, .overridesValidated: .trace
+        case .fontRegistered, .validated: .trace
         }
     }
 
@@ -68,10 +67,8 @@ nonisolated enum GammaLogEvent {
             "[font] ✓ registered | file=\(fileName) postscript=\(postScriptName)"
         case let .overridesApplied(themeID, colors, fonts, units, extensions):
             "[override] ✓ applied | theme=\(themeID) colors=\(colors) fonts=\(fonts) units=\(units) extensions=\(extensions)"
-        case let .themeValidated(themeID, colors, fonts, units):
-            "[theme] ✓ validated | id=\(themeID) colors=\(colors) fonts=\(fonts) units=\(units)"
-        case let .overridesValidated(themeID, colors, fonts, units):
-            "[override] ✓ validated | theme=\(themeID) colors=\(colors) fonts=\(fonts) units=\(units)"
+        case let .validated(themeID, isOverride, colors, fonts, units):
+            "[\(isOverride ? "override" : "theme")] ✓ validated | theme=\(themeID) colors=\(colors) fonts=\(fonts) units=\(units)"
         }
     }
 }
@@ -84,13 +81,12 @@ nonisolated extension Logger {
 
         let event = event()
         guard configuredLevel.includes(event.logLevel) else { return }
-        debug("\(event.message, privacy: .public)")
+        debug("\(event.message, privacy: .private)")
 #endif
     }
 
-    func gammaWarning(_ message: @autoclosure () -> String) {
-        let message = message()
-        warning("\(message, privacy: .public)")
+    func gammaWarning(_ heading: String, details: String) {
+        warning("\(heading, privacy: .public) \(details, privacy: .private)")
     }
 }
 

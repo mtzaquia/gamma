@@ -153,8 +153,7 @@ struct ThemeResourceModifierTests {
         let url = try #require(Bundle.module.url(forResource: "Modifier.theme", withExtension: "json"))
         let source = try String(contentsOf: url, encoding: .utf8)
         let replacement = source.replacingOccurrences(of: #""default": 12"#, with: #""default": 42"#)
-        let event = try JSONDecoder().decode(RawTheme.self, from: Data(replacement.utf8))
-        try event.validate(against: baseline)
+        var event = try baseline.decodeVariant(from: Data(replacement.utf8))
         #expect(event.id == baseline.id)
         var patch = ThemeOverrides()
         try patch.set(Theme.Alias<Theme.Colors>(rawValue: "content/text"), modes: [
@@ -175,6 +174,21 @@ struct ThemeResourceModifierTests {
         window.layoutIfNeeded()
         #expect(observations.last?.unit == 42)
         #expect(observations.last?.colorAlpha == 0.5)
+        let invalid = source.replacingOccurrences(of: "spacing/default", with: "spacing/unknown")
+        do {
+            event = try baseline.decodeVariant(from: Data(invalid.utf8))
+            Issue.record("Accepted a broken event refresh")
+        } catch {
+            #expect(error.description.contains("spacing/default"))
+        }
+        let count = observations.count
+        controller.rootView = root(event, patch)
+        controller.view.setNeedsLayout()
+        window.layoutIfNeeded()
+        #expect(observations.last?.unit == 42)
+        #expect(observations.last?.colorAlpha == 0.5)
+        #expect(observations.dropFirst(count).allSatisfy { $0.unit == 42 && $0.colorAlpha == 0.5 })
+
         try patch.set(Theme.Alias<Theme.Units>(rawValue: "spacing/unknown"), modes: ["default": 99])
         controller.rootView = root(event, patch)
         controller.view.setNeedsLayout()

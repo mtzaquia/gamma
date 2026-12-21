@@ -185,7 +185,7 @@ Use [`fontName`](themes.md#fonts) to select `"system"` or a specific face by Pos
 
 Gamma serializes registrations across views and remembers up to 128 successful local URLs. When a new file contains only faces already available in the process, Gamma skips registration. Cancelling a view task leaves process-wide font registration intact.
 
-Supplied files are first validated independently, so system fonts and faces registered elsewhere do not need entries in `fontURLs`. Gamma defers font-availability validation while registration is pending. After registration, it checks every resolver-selected primary and cascade `fontName` through UIKit on iOS or AppKit on macOS. An unavailable PostScript name joins the consolidated theme diagnostic and triggers a debug assertion. Enable trace diagnostics while integrating custom faces to compare discovered PostScript names with the JSON.
+Supplied files are first validated independently, so system fonts and faces registered elsewhere do not need entries in `fontURLs`. Gamma defers font-availability validation while registration is pending. After registration, it checks every resolver-selected primary and cascade `fontName` through UIKit on iOS or AppKit on macOS. Gamma warns about unavailable faces and keeps rendering the theme with the font fallback. Enable trace diagnostics while integrating custom faces to compare discovered PostScript names with the JSON.
 
 ### Server-provided themes and fonts
 
@@ -211,9 +211,8 @@ final class AppThemeStore: ObservableObject {
 
   func refresh(using service: ThemeService, fonts: FontStore) async throws {
     let response = try await service.fetchTheme()
-    let theme = try JSONDecoder().decode(RawTheme.self, from: response.themeData)
-    try theme.validate(
-      against: reference,
+    let theme = try reference.decodeVariant(
+      from: response.themeData,
       validatesFontAvailability: response.fontFiles.isEmpty
     )
     let urls = try await fonts.localURLs(for: response.fontFiles)
@@ -232,9 +231,9 @@ struct AppRoot: View {
 }
 ```
 
-Decoding checks the built-in schema. `validate(against:)` checks the same exact alias sets as the build plugin, excluding assets and illustrations. It also checks selected modes and available font faces. A mismatch throws `ThemeValidationError` before publication. Inspect `issues` for details.
+`decodeVariant(from:)` checks the JSON, built-in schema, exact alias sets, selected modes, registered custom families and available font faces. As with the build plugin, the alias comparison excludes assets and illustrations. A rejected download throws `ThemeValidationError` before the assignment to `active`. Inspect `issues` for details. For an already decoded value, `try candidate.validate(against: reference)` checks one selection.
 
-With a custom resolver, pass `modes:` for each distinct selection the UI can use. Include all nonempty custom families in `extensions:` and use the same registrations at installation. Each call checks one selection.
+With a custom resolver, supply all layouts in one call, for example `modes: [.init(), .init(units: "regular")]`. The default checks only `ThemeModes()`. An empty list throws. Include all nonempty custom families in `extensions:` and use the same registrations at installation.
 
 Cancel the previous request when the user changes events, for example with SwiftUI's `.task(id:)`. Use a bundled fallback for a new event until its first valid payload arrives. Refreshing the same event with a new payload updates readers even if the theme ID stays the same.
 

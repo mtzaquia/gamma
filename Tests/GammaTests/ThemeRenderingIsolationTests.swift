@@ -77,7 +77,7 @@ struct ThemeRenderingIsolationTests {
         )
         #expect(snapshot.modes == modeResolver.modes(for: context))
         #expect(snapshot.modes.fonts.primary == "default")
-        #expect(theme.validationIssues(modes: snapshot.modes).isEmpty)
+        #expect(theme.validationIssues(selections: [snapshot.modes]).isEmpty)
 
         let proxy = ThemeProxy(snapshot: snapshot)
         let color = proxy.color(Theme.Alias<Theme.Colors>(rawValue: "content/text"))

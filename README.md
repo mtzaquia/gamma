@@ -96,7 +96,7 @@ That is the core idea: the theme owns raw design values, the resolver chooses mo
 
 The generated `.app` resource and token aliases come from the same `App.theme.json` input. When a target bundles [multiple themes](docs/code-generation.md#multiple-themes), Gamma generates a resource handle for each file and one shared set of aliases. The build fails with both file paths and the differing keys if their contracts diverge.
 
-For [server-provided themes](docs/tokens.md#server-provided-themes-and-fonts), the app downloads the JSON and any font files. Decode a `RawTheme` and call `try theme.validate(against: bundledTheme)` to check the compiled alias contract and default modes before publishing. Pass the validated theme and local font URLs to `.theme(...)`. Gamma registers the fonts asynchronously and refreshes text in place.
+For [server-provided themes](docs/tokens.md#server-provided-themes-and-fonts), the app downloads the JSON and any font files. Call `try bundledTheme.decodeVariant(from: data)` to decode a full theme and check its aliases and default modes before publishing. Keep the current theme if a refresh fails. Pass the validated theme and local font URLs to `.theme(...)`. Gamma registers the fonts asynchronously and refreshes text in place.
 
 ## Documentation
 
@@ -107,7 +107,7 @@ For [server-provided themes](docs/tokens.md#server-provided-themes-and-fonts), t
 - [Theme extensions](docs/theme-extensions.md) — define, generate, select, validate, and resolve custom token families.
 - [Code generation](docs/code-generation.md) — build plugin, standalone CLI, theme variants, and troubleshooting.
 - [Overrides](docs/overrides.md) — replace token modes inside one view subtree.
-- [Diagnostics](docs/diagnostics.md) — validation, assertions, fallbacks, and debug logging.
+- [Diagnostics](docs/diagnostics.md) — validation, fallbacks, and debug logging.
 
 ## Sample app
 

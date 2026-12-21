@@ -47,8 +47,6 @@ struct TokenResolutionTests {
         ))
     }
 
-#if !DEBUG
-    // A group mismatch intentionally asserts in Debug.
     @Test("A rejected color alias cannot replace a valid color in another reader")
     func colorIsolation() throws {
         let base = try theme()
@@ -68,7 +66,6 @@ struct TokenResolutionTests {
             #expect(first.color(alias).resolve(in: environment) == original)
         }
     }
-#endif
 
     @Test("A unit uses its selected mode directly")
     func unitIsResolvable() throws {
@@ -77,10 +74,20 @@ struct TokenResolutionTests {
         #expect(reader.unit(alias) == 12)
     }
 
+    @Test("A later selection with a missing unit mode reports a warning and renders zero")
+    func missingModeFallback() throws {
+        let url = try #require(Bundle.module.url(forResource: "Modifier.theme", withExtension: "json"))
+        let source = try String(contentsOf: url, encoding: .utf8)
+        let changed = source.replacingOccurrences(of: #""default": 12"#, with: #""other": 12"#)
+        let candidate = try theme().decodeVariant(from: Data(changed.utf8), modes: [.init(units: "other")])
+        let reader = proxy(candidate)
+        #expect(reader.unit(Theme.Alias<Theme.Units>(rawValue: "spacing/default")) == 0)
+    }
+
     @Test("Empty cascade names identify their index during validation")
     func emptyCascade() throws {
         let modes = ThemeModes(fonts: .init(primary: "default", cascades: ["default", ""]))
-        let issues = try theme().validationIssues(modes: modes)
+        let issues = try theme().validationIssues(selections: [modes])
         #expect(issues.contains { $0.path == "resolver.fonts.cascades[1]" })
     }
 

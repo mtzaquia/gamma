@@ -64,3 +64,14 @@ nonisolated final class BoundedCache<Key: Hashable & Sendable, Value: Sendable>:
 
     var count: Int { state.withLock { $0.entries.count } }
 }
+
+nonisolated extension BoundedCache where Value == Bool {
+    /// Atomically claims a new key. Repeated reads update recency.
+    func insert(_ key: Key) -> Bool {
+        state.withLock { state in
+            guard state.lookup(key) == nil else { return false }
+            state.store(true, for: key, limit: countLimit)
+            return true
+        }
+    }
+}

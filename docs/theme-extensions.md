@@ -195,7 +195,7 @@ During installation, Gamma leaves unregistered top-level keys opaque. Registerin
 - the resolver selects a non-empty mode for the family;
 - every token contains that selected mode.
 
-Failures join Gamma's consolidated warning and trigger a debug assertion. In release builds, `ThemeProxy.resolve(_:)` returns `nil` for a missing selection, token, mode, or invalid payload; the app-owned proxy method supplies the domain fallback.
+Installation failures appear in a consolidated warning. In both Debug and Release, `ThemeProxy.resolve(_:)` returns `nil` for a missing selection, token, mode, or invalid payload. The app supplies the fallback in its proxy method.
 
 ## Runtime-only families
 

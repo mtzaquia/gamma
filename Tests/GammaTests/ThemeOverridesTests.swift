@@ -94,9 +94,7 @@ struct ThemeOverridesTests {
         let source = try String(contentsOf: url, encoding: .utf8)
         let data = Data(source.replacingOccurrences(of: #""default": 12"#, with: #""default": 42"#).utf8)
         let downloaded = try await Task.detached {
-            let theme = try JSONDecoder().decode(RawTheme.self, from: data)
-            try theme.validate(against: reference)
-            return theme
+            try reference.decodeVariant(from: data)
         }.value
         #expect(downloaded.id == reference.id)
         #expect(downloaded != reference)
@@ -109,7 +107,7 @@ struct ThemeOverridesTests {
         do {
             try incompatible.validate(against: reference)
             Issue.record("Accepted alias drift")
-        } catch let error as ThemeValidationError {
+        } catch {
             #expect(error.description.contains("spacing/default"))
             #expect(error.description.contains("spacing/other"))
         }
@@ -136,8 +134,8 @@ struct ThemeOverridesTests {
 
     @Test("Override validation diagnostics identify the derived theme scope")
     func overrideValidationDiagnosticIdentifiesDerivedTheme() {
-        let event = GammaLogEvent.overridesValidated(
-            themeID: "sample",
+        let event = GammaLogEvent.validated(
+            themeID: "sample", isOverride: true,
             colors: 1,
             fonts: 2,
             units: 3

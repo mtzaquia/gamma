@@ -118,6 +118,17 @@ package enum ThemeJSONValue: Codable, Hashable, Sendable {
     }
 }
 
+/// Recoverable validation failures encountered before publishing theme data.
+public struct ThemeValidationError: LocalizedError, CustomStringConvertible, Sendable {
+    /// The schema, contract or mode failures encountered.
+    public let issues: [String]
+    /// One diagnostic per line.
+    public var description: String { issues.joined(separator: "\n") }
+    /// The diagnostic text for error reporting.
+    public var errorDescription: String? { description }
+    package init(_ issues: [String]) { self.issues = issues }
+}
+
 /// A single validation problem in a decoded theme document.
 package struct ThemeValidationIssue: Hashable, Sendable, CustomStringConvertible {
     package let path: String
@@ -163,24 +174,21 @@ public struct RawTheme: Decodable, Identifiable, Hashable, Sendable {
 
         let rootContainer = try decoder.container(keyedBy: ThemeCodingKey.self)
         let reservedKeys = Set(CodingKeys.allCases.map(\.rawValue))
-        extensionPayloads = try Dictionary(uniqueKeysWithValues: rootContainer.allKeys.compactMap { key in
-            guard !reservedKeys.contains(key.stringValue) else { return nil }
-            return (
-                key.stringValue,
-                try rootContainer.decode(ThemeJSONValue.self, forKey: key)
-            )
-        })
+        extensionPayloads = [:]
+        for key in rootContainer.allKeys where !reservedKeys.contains(key.stringValue) {
+            extensionPayloads[key.stringValue] = try rootContainer.decode(ThemeJSONValue.self, forKey: key)
+        }
         instanceID = UUID()
         overrideHash = 0
 
         let issues = schemaValidationIssues()
         guard issues.isEmpty else {
-            throw DecodingError.dataCorruptedError(
-                forKey: .id,
-                in: container,
-                debugDescription: (["Theme validation failed:"] + issues.map { "• \($0.description)" })
-                    .joined(separator: "\n")
-            )
+            let error = ThemeValidationError(issues.map(\.description))
+            throw DecodingError.dataCorrupted(.init(
+                codingPath: decoder.codingPath,
+                debugDescription: "Theme validation failed:\n\(error)",
+                underlyingError: error
+            ))
         }
     }
 
@@ -357,7 +365,7 @@ public struct RawUnit: Decodable, Hashable, Sendable {
 }
 
 package extension RawTheme {
-    func schemaValidationIssues() -> [ThemeValidationIssue] {
+    private func schemaValidationIssues() -> [ThemeValidationIssue] {
         var issues: [ThemeValidationIssue] = []
 
         if id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -479,17 +487,63 @@ package extension RawTheme {
         }
     }
 
+    /// Common metadata checks for generated and registered families. Unregistered
+    /// families stay opaque when loading a theme directly.
+    func extensionStructureValidationIssues(forKey key: String) -> [ThemeValidationIssue] {
+        guard !key.isEmpty else { return [.init(path: "extensions", message: "extension key must not be empty")] }
+        guard let payload = extensionPayloads[key] else {
+            return [.init(path: key, message: "registered extension payload is missing")]
+        }
+        guard case let .object(tokens) = payload else {
+            return [.init(path: key, message: "expected a keyed token dictionary")]
+        }
+        var issues = [ThemeValidationIssue]()
+        for (alias, value) in tokens {
+            let path = "\(key).\(alias)"
+            guard case let .object(token) = value else {
+                issues.append(.init(path: path, message: "expected a token object"))
+                continue
+            }
+            func field(_ name: String) -> String? {
+                guard case let .string(value)? = token[name] else { return nil }
+                return value
+            }
+            validateTokenMetadata(
+                token: alias, name: field("name"), group: field("group"),
+                kind: key, issues: &issues
+            )
+            guard case let .object(modes)? = token["modes"] else {
+                issues.append(.init(path: "\(path).modes", message: "expected a keyed mode dictionary"))
+                continue
+            }
+            if modes.isEmpty || modes.keys.contains("") {
+                issues.append(.init(path: "\(path).modes", message: "expected one or more named modes"))
+            }
+        }
+        return issues.sortedForDiagnostics()
+    }
+
     private func validateTokenMetadata(
         token: String,
-        name: String,
-        group: String,
-        modesAreEmpty: Bool,
+        name: String?,
+        group: String?,
+        modesAreEmpty: Bool = false,
         kind: String,
         issues: inout [ThemeValidationIssue]
     ) {
         let path = "\(kind).\(token)"
         if token.isEmpty {
             issues.append(.init(path: kind, message: "token key must not be empty"))
+        }
+        if (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            issues.append(.init(path: "\(path).name", message: "expected a non-empty token name"))
+        }
+        if modesAreEmpty {
+            issues.append(.init(path: "\(path).modes", message: "token must define at least one mode"))
+        }
+        guard let group else {
+            issues.append(.init(path: "\(path).group", message: "expected a string"))
+            return
         }
         if group.isEmpty {
             if token.contains("/") {
@@ -507,16 +561,10 @@ package extension RawTheme {
                 ))
             }
         }
-        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            issues.append(.init(path: "\(path).name", message: "token name must not be empty"))
-        }
-        if modesAreEmpty {
-            issues.append(.init(path: "\(path).modes", message: "token must define at least one mode"))
-        }
     }
 }
 
-private extension Array where Element == ThemeValidationIssue {
+package extension Array where Element == ThemeValidationIssue {
     func sortedForDiagnostics() -> Self {
         sorted {
             if $0.path == $1.path {

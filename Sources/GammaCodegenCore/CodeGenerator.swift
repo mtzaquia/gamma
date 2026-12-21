@@ -158,39 +158,22 @@ private extension GammaCodeGenerator {
             assets = try container.decodeIfPresent([String: Asset].self, forKey: .assets) ?? [:]
             illustrations = try container.decodeIfPresent([String: Asset].self, forKey: .illustrations) ?? [:]
 
-            let rootContainer = try decoder.container(keyedBy: DocumentCodingKey.self)
+            let rootContainer = try decoder.container(keyedBy: ThemeCodingKey.self)
             for key in rootContainer.allKeys
             where !Self.reservedKeys.contains(key.stringValue) {
+                let issues = theme.extensionStructureValidationIssues(forKey: key.stringValue)
+                guard issues.isEmpty else {
+                    throw DecodingError.dataCorrupted(.init(
+                        codingPath: decoder.codingPath,
+                        debugDescription: issues.map(\.description).joined(separator: "\n")
+                    ))
+                }
                 let tokens = try rootContainer.decode([String: ExtensionToken].self, forKey: key)
                 guard !tokens.isEmpty else { continue }
-                if tokens.keys.contains("") {
-                    throw DecodingError.dataCorruptedError(
-                        forKey: key,
-                        in: rootContainer,
-                        debugDescription: "Extension token keys must not be empty"
-                    )
-                }
-                for (alias, token) in tokens {
-                    guard Self.tokenIdentityIsValid(alias: alias, group: token.group) else {
-                        throw DecodingError.dataCorruptedError(
-                            forKey: key,
-                            in: rootContainer,
-                            debugDescription: token.group.isEmpty
-                                ? "Extension token \(alias.debugDescription) has an empty group and must use a single-component key"
-                                : "Extension token \(alias.debugDescription) must use key \(token.group.debugDescription)/<name>"
-                        )
-                    }
-                }
                 families[key.stringValue] = tokens.map {
                     .init(key: $0.key, group: $0.value.group, description: $0.value.description)
                 }
             }
-        }
-
-        private static func tokenIdentityIsValid(alias: String, group: String) -> Bool {
-            if group.isEmpty { return !alias.contains("/") }
-            let components = alias.split(separator: "/", omittingEmptySubsequences: false)
-            return components.count == 2 && components[0] == group && !components[1].isEmpty
         }
 
         private static let reservedKeys = Set([
@@ -201,40 +184,6 @@ private extension GammaCodeGenerator {
     struct ExtensionToken: Decodable {
         let group: String
         let description: String?
-
-        private enum CodingKeys: String, CodingKey {
-            case name, group, description, modes
-        }
-
-        init(from decoder: any Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            let name = try container.decode(String.self, forKey: .name)
-            group = try container.decode(String.self, forKey: .group)
-            description = try container.decodeIfPresent(String.self, forKey: .description)
-            let modes = try container.decode([String: ThemeJSONValue].self, forKey: .modes)
-
-            if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                throw DecodingError.dataCorruptedError(
-                    forKey: .name,
-                    in: container,
-                    debugDescription: "Extension token names must not be empty"
-                )
-            }
-            if modes.isEmpty {
-                throw DecodingError.dataCorruptedError(
-                    forKey: .modes,
-                    in: container,
-                    debugDescription: "Extension tokens must define at least one mode"
-                )
-            }
-            if modes.keys.contains("") {
-                throw DecodingError.dataCorruptedError(
-                    forKey: .modes,
-                    in: container,
-                    debugDescription: "Extension mode names must not be empty"
-                )
-            }
-        }
     }
 
     struct TokenAccessorDeclaration {
@@ -791,21 +740,6 @@ private struct SourceWriter {
                 String(scalar)
             }
         }.joined()
-    }
-}
-
-private struct DocumentCodingKey: CodingKey {
-    let stringValue: String
-    let intValue: Int?
-
-    init(stringValue: String) {
-        self.stringValue = stringValue
-        intValue = nil
-    }
-
-    init?(intValue: Int) {
-        stringValue = String(intValue)
-        self.intValue = intValue
     }
 }
 

@@ -137,7 +137,7 @@ struct ThemeExtensionTests {
         let registration = Theme.TestGradients.self
 
         let selectionIssues = theme.validationIssues(
-            modes: missingSelection,
+            selections: [missingSelection],
             extensions: [registration]
         )
         #expect(selectionIssues.contains {
@@ -147,7 +147,7 @@ struct ThemeExtensionTests {
         var invalidSelection = missingSelection
         invalidSelection[Theme.TestGradients.self] = "highContrast"
         let modeIssues = theme.validationIssues(
-            modes: invalidSelection,
+            selections: [invalidSelection],
             extensions: [registration]
         )
         #expect(modeIssues.contains {
@@ -187,8 +187,12 @@ struct ThemeExtensionTests {
         let reference = try decode(Self.themeJSON)
         var modes = ThemeModes()
         modes[Theme.TestGradients.self] = "light"
-        let event = try decode(Self.themeJSON.replacingOccurrences(of: "color/start", with: "color/promo"))
-        try event.validate(against: reference, modes: modes, extensions: [Theme.TestGradients.self])
+        let data = Data(Self.themeJSON.replacingOccurrences(of: "color/start", with: "color/promo").utf8)
+        let event = try reference.decodeVariant(from: data, modes: [modes], extensions: [Theme.TestGradients.self])
+        let broken = Self.themeJSON.replacingOccurrences(of: #""group": "brand""#, with: #""group": "other""#)
+        #expect(throws: ThemeValidationError.self) {
+            try reference.decodeVariant(from: Data(broken.utf8), modes: [modes], extensions: [Theme.TestGradients.self])
+        }
         #expect(throws: ThemeValidationError.self) { try event.validate(against: reference, modes: modes) }
         let invalid = try decode(Self.themeJSON.replacingOccurrences(of: #""stops""#, with: #""values""#))
         #expect(throws: ThemeValidationError.self) {
