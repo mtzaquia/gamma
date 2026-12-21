@@ -21,7 +21,7 @@ The [starter](docs/App.theme.json) is sufficient for the [README](README.md#five
 3. [CodeGenerator](Sources/GammaCodegenCore/CodeGenerator.swift) emits `.brandAccent` for the color family and the brand group. It also emits one `ThemeResource` per file. A consumer importing the design system can use those public members.
 4. [Theme.Alias](Sources/Gamma/Alias.swift) carries the key and scope. The compiler checks the family and group of generated call sites. Runtime checks still matter because a raw or decoded alias can contain any string.
 
-A catalogue is independent of the selected theme. [LocalAsset](Sources/Gamma/Asset.swift) stores a bundle-aware resource. A remote asset stores a URL. An app that changes artwork between events chooses the reference itself.
+A catalogue is independent of the selected theme. [LocalAsset](Sources/Gamma/Asset.swift) stores the catalogue name and owning bundle. Both participate in equality and hashing. Generated members use `init(uncheckedName:bundle:)` to avoid loading images during construction. Runtime names use the failable `init(rawValue:bundle:)`, which checks image availability without inferring the catalogue category. A remote asset stores a URL.
 
 ## Follow one key through a view update
 

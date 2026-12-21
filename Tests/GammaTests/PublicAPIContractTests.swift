@@ -113,9 +113,35 @@ struct PublicAPIContractTests {
         return try #require(renderer.cgImage).width
     }
 
+    @Test("Unknown runtime image names return nil and allow a local fallback")
+    func unknownAssetNames() {
+        func fromName<Asset: RawRepresentable>(_ name: String) -> Asset? where Asset.RawValue == String {
+            Asset(rawValue: name)
+        }
+        let name = "Actions/missing-icon"
+        let icon: LocalIcon? = fromName(name)
+        #expect(icon == nil)
+        #expect(LocalIcon(rawValue: "") == nil)
+        #expect(LocalIllustration(rawValue: name, bundle: .module) == nil)
+        let fallback = LocalIcon(uncheckedName: "spark", bundle: .module)
+        #expect((LocalIcon(rawValue: name, bundle: fallback.bundle) ?? fallback) == fallback)
+    }
+
+    @Test("Local asset names retain their namespace and bundle identity")
+    func localAssetNames() {
+        let name = "Actions/close"
+        let app = LocalIcon(uncheckedName: name, bundle: .main)
+        let packaged = LocalIcon(uncheckedName: name, bundle: .module)
+        #expect(packaged.rawValue == name)
+        #expect(packaged.bundle == .module)
+        #expect(packaged.resource == .init(name: name, bundle: .module))
+        #expect(app != packaged)
+        #expect(Set([app, packaged]).count == 2)
+    }
+
     @Test("An icon keeps its category when switching between local and remote sources")
     func assetOrigins() throws {
-        let local = LocalIcon(resource: .init(name: "spark", bundle: .module))
+        let local = LocalIcon(uncheckedName: "spark", bundle: .module)
         let url = try #require(URL(string: "https://example.com/avatar.png"))
         let remote = RemoteIcon(url: url)
         let icons: [Icon] = [.local(local), .remote(url), .remote(remote), .remote(.init(url: url))]
@@ -137,7 +163,7 @@ struct PublicAPIContractTests {
     func customAssetCategory() throws {
         enum Cover: AssetType {}
         let url = try #require(URL(string: "https://example.com/cover.jpg"))
-        let cover = LocalAsset<Cover>(resource: .init(name: "cover", bundle: .module))
+        let cover = LocalAsset<Cover>(uncheckedName: "cover", bundle: .module)
         let covers: [Asset<Cover>] = [.local(cover), .remote(url)]
         #expect(covers.last == .remote(RemoteAsset<Cover>(url: url)))
     }

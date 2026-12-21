@@ -22,6 +22,11 @@
 
 import DeveloperToolsSupport
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
 
 /// A category shared by local and remote images. Use an empty enum for a custom category.
 nonisolated public protocol AssetType {}
@@ -38,13 +43,56 @@ nonisolated public enum AnimationAsset: AssetType {}
 /// A bundled image of a particular category.
 ///
 /// Generated members capture the resource bundle of the target that owns the catalogue.
-nonisolated public struct LocalAsset<Kind: AssetType>: Hashable, Sendable {
-    /// The resource to pass to SwiftUI's `Image` initializer.
-    public let resource: ImageResource
+/// Keep both the name and bundle when reconstructing an asset from another module.
+nonisolated public struct LocalAsset<Kind: AssetType>: RawRepresentable, Hashable, Sendable {
+    /// The catalogue lookup name, including any namespaces, such as `Actions/close`.
+    public let rawValue: String
 
-    /// Wraps an image resource in the chosen category.
-    public init(resource: ImageResource) {
-        self.resource = resource
+    /// The bundle that owns the catalogue.
+    public let bundle: Bundle
+
+    /// The resource to pass to SwiftUI's `Image` initializer.
+    public var resource: ImageResource { ImageResource(name: rawValue, bundle: bundle) }
+
+    /// Returns nil if the main bundle has no image with this name.
+    public init?(rawValue: String) {
+        self.init(rawValue: rawValue, bundle: .main)
+    }
+
+    /// Looks up a runtime name in the specified bundle. Returns nil if the image cannot load.
+    ///
+    /// The platform checks image availability. Only generated members enforce catalogue categories.
+    ///
+    /// - Parameters:
+    ///   - rawValue: The exact lookup name, including any catalogue namespaces.
+    ///   - bundle: The bundle that contains the image.
+    public init?(rawValue: String, bundle: Bundle) {
+        guard !rawValue.isEmpty else { return nil }
+        #if canImport(UIKit)
+        guard UIImage(named: rawValue, in: bundle, with: nil) != nil else { return nil }
+        #else
+        guard bundle.image(forResource: rawValue) != nil else { return nil }
+        #endif
+        self.init(uncheckedName: rawValue, bundle: bundle)
+    }
+
+    /// Creates a generated reference without loading the image.
+    ///
+    /// A missing image can crash a native image initializer. For runtime names, use
+    /// ``init(rawValue:bundle:)`` and provide a fallback.
+    public init(uncheckedName: String, bundle: Bundle) {
+        self.rawValue = uncheckedName
+        self.bundle = bundle
+    }
+
+    // RawRepresentable's defaults would conflate identically named images in different bundles.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.rawValue == rhs.rawValue && lhs.bundle == rhs.bundle
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(rawValue)
+        hasher.combine(bundle)
     }
 }
 

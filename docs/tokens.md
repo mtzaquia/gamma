@@ -97,6 +97,21 @@ struct EventIcon: View {
 }
 ```
 
-A `LocalAsset` carries its owning `ImageResource`. A client can render it without reaching into another module’s bundle. To introduce a category, declare `enum Cover: AssetType {}` and use `LocalAsset<Cover>`, `RemoteAsset<Cover>` or `Asset<Cover>`. Wrap an existing image with `LocalAsset<Cover>(resource:)`.
+A generated member like `.themeSpark` knows which bundle owns the image. Use `Image(icon.resource)` even when the asset comes from another module. For a custom category, declare `enum Cover: AssetType {}` and use `LocalAsset<Cover>`, `RemoteAsset<Cover>` or `Asset<Cover>`.
+
+### Look up an image by name
+
+The following API is available on `main` after 3.0.0-beta.1. A server may send the name of an icon added in a newer app version. Look it up once when handling the response and choose a bundled fallback.
+
+```swift
+func eventIcon(named name: String) -> LocalIcon {
+  let fallback = LocalIcon.themeSpark
+  return LocalIcon(rawValue: name, bundle: fallback.bundle) ?? fallback
+}
+```
+
+Use the catalogue name (`LocalIcon.themeSpark.rawValue` is `"theme-spark"` in the sample), including any [namespaces](code-generation.md#asset-catalogue-rules). `LocalIcon(rawValue:)` searches the main bundle. Both initializers return `nil` if the platform cannot load the image. The lookup checks availability only. If the server can select **only icons**, map accepted names to generated icon members.
+
+Reserve `init(uncheckedName:bundle:)` for known catalogue entries. Passing a missing resource to `UIImage(resource:)` or `NSImage(resource:)` can crash the app.
 
 Continue to [variants and overrides](variants.md) or [custom families](theme-extensions.md).

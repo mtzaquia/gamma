@@ -1,3 +1,8 @@
+# Unreleased
+
+- Local assets expose their catalogue name as `rawValue` and their owning `bundle`. Use [checked lookups](docs/tokens.md#look-up-an-image-by-name) for server names. A missing image returns `nil`.
+- `LocalAsset.init(resource:)` has been removed. Use generated members for known images. Regenerate checked-in asset files with the matching CLI. The build plugin handles this automatically.
+
 # Gamma 3.0.0-beta.1
 
 Gamma 3 lets the same SwiftUI components use a bundled design system, a downloaded event theme or a local override while keeping typed token access.

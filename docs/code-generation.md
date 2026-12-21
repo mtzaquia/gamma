@@ -69,6 +69,8 @@ The generator walks `.imageset` folders recursively. It skips hidden entries and
 
 With **Provides Namespace** enabled on `Actions`, `Actions/close.imageset` becomes `.actionsClose` and looks up `Actions/close`. Without it, the member is `.close` and the lookup name is `close`. Qualified lookup names must be unique across categories. Swift members must be unique within a category.
 
+On `main` after 3.0.0-beta.1, each generated member exposes the lookup name as `rawValue` and the owning `bundle`. Members stay nonoptional and creating them does not load the image. Use a [checked lookup](tokens.md#look-up-an-image-by-name) for names received at runtime. If you commit generated Swift, regenerate asset files with the matching CLI when upgrading from beta.1.
+
 Token keys and asset names become Swift identifiers. Separators start a new word, leading digits gain an underscore and reserved words are escaped. A collision such as `check-in` and `check_in` in the same scope requires a rename.
 
 Continue to [typed images](tokens.md#assets) or [troubleshoot a build](diagnostics.md#missing-generated-members).

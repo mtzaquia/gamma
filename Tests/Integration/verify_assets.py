@@ -60,6 +60,19 @@ precondition(loaded.id == "modifier-resource" && loaded == installed)
 nonisolated func badge(_ icon: LocalIcon) -> NSImage { NSImage(resource: icon.resource) }
 nonisolated func avatar(_ icon: RemoteIcon) -> URL { icon.url }
 let url = URL(string: "https://example.com/avatar.png")!
+let generated = LocalIcon.iconsThemeSpark
+precondition(generated.rawValue == "Icons/theme-spark")
+precondition(generated.bundle != .main)
+guard let dynamic = LocalIcon(rawValue: generated.rawValue, bundle: generated.bundle) else {
+    fatalError("Missing packaged icon")
+}
+precondition(dynamic == generated && badge(dynamic).size.width == 64)
+precondition(LocalIcon(rawValue: generated.rawValue) == nil)
+let fallback = LocalIcon(rawValue: "unknown-from-server", bundle: generated.bundle) ?? generated
+precondition(badge(fallback).size.width == 64)
+precondition(LocalIllustration.tokenFlow.rawValue == "token-flow")
+precondition(LocalIllustration.tokenFlow.bundle == generated.bundle)
+precondition(LocalIllustration(rawValue: "token-flow", bundle: generated.bundle) == .tokenFlow)
 let icons: [Icon] = [.local(.iconsThemeSpark), .remote(url), .remote(.init(url: url))]
 for icon in icons {
     switch icon {
@@ -94,7 +107,7 @@ print("Loaded artwork")
     print("PASS: component parameters reject incorrect origins and categories", flush=True)
 
     metadata.write_text(original)
-    main.write_text(valid.replace("iconsThemeSpark", "themeSpark"))
+    main.write_text(valid.replace("iconsThemeSpark", "themeSpark").replace("Icons/theme-spark", "theme-spark"))
     assert "Loaded artwork" in swift(package, "run", "Client")
     assert "iconsThemeSpark" not in generated.read_text()
     print("PASS: changing a namespace regenerates aliases and preserves image loading", flush=True)

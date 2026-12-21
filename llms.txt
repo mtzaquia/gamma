@@ -17,6 +17,7 @@ Check Package.resolved or the local package revision first. This checkout uses G
 - For a subtree, use `var changes = ThemeOverrides()`, `try changes.set(.radiusCard, modes: ["default": 20])` and `.themeOverrides(changes)`. Supply every inherited mode. A batch changes token reads while inherited styling stays in place.
 - Use `"system"` or a PostScript name. Pass stable local URLs to `.theme(..., fontURLs:)`. Preserve first-frame colors during registration. `DSText` reserves a minimum height. SwiftUI owns wrapping.
 - Use `LocalIcon` for a bundled image, `RemoteIcon` for a URL and `Icon` for either. Render local values via `Image(icon.resource)`. Asset names come from catalogues. The theme decoder skips `assets` and `illustrations`.
+- On `main` after 3.0.0-beta.1, use `LocalIcon(rawValue: name, bundle: fallback.bundle) ?? fallback` for server names. The checked lookup defaults to the main bundle. Pass the full catalogue name, including namespaces. Reserve `uncheckedName:` for generated references. [Runtime image lookup](docs/tokens.md#look-up-an-image-by-name)
 
 ## Read the checkout
 

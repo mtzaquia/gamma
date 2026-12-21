@@ -428,7 +428,6 @@ private extension GammaCodeGenerator {
         writer.line("// periphery:ignore:all")
         writer.line("#if canImport(Gamma)")
         writer.blankLine()
-        writer.line("import DeveloperToolsSupport")
         writer.line("import Foundation")
         writer.line("import Gamma")
         writer.blankLine()
@@ -443,8 +442,8 @@ private extension GammaCodeGenerator {
                 for name in names {
                     let accessor = try tokenAccessor(name)
                     writer.line(
-                        "nonisolated static let \(accessor) = Self(resource: "
-                        + ".init(name: \(swiftStringLiteral(name)), bundle: GammaAssetBundle.bundle))"
+                        "nonisolated static let \(accessor) = Self(uncheckedName: \(swiftStringLiteral(name)), "
+                        + "bundle: GammaAssetBundle.bundle)"
                     )
                 }
             }

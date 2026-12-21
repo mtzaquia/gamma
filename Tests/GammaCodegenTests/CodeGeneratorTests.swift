@@ -89,12 +89,11 @@ struct CodeGeneratorTests {
                 )
             }
             let source = try GammaCodeGenerator.generate(inputURL: catalogue, template: .assets).source
-            #expect(source.contains("import DeveloperToolsSupport"))
             #expect(source.contains("public extension LocalAsset where Kind == IconAsset"))
-            #expect(source.contains("static let actionsClose = Self(resource: .init(name: \"Actions/close\""))
+            #expect(source.contains(#"static let actionsClose = Self(uncheckedName: "Actions/close", bundle: GammaAssetBundle.bundle)"#))
             #expect(source.contains("static let navigationClose"))
             #expect(source.contains("public extension LocalAsset where Kind == IllustrationAsset"))
-            #expect(source.contains("static let actionsEmptyClose = Self(resource: .init(name: \"Actions/Empty/close\""))
+            #expect(source.contains(#"static let actionsEmptyClose = Self(uncheckedName: "Actions/Empty/close""#))
             #expect(!source.contains("static let close "))
         }
     }
