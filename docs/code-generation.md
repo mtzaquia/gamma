@@ -1,6 +1,6 @@
 # Code generation
 
-The build plugin and `gamma-codegen` share a generator. Choose one per target. The plugin sends the generated Swift directly to the compiler. Use the CLI when you want to check in generated files or own the build step.
+The build plugin and `gamma-codegen` share a generator. Choose one per target. The plugin sends the generated Swift directly to the compiler. If you check in generated files, run the CLI from the same Gamma version as your app and regenerate them when you upgrade.
 
 ## Xcode targets
 
@@ -67,9 +67,14 @@ With `both` and only one kind of input, the CLI warns and skips the missing kind
 
 The generator walks `.imageset` folders recursively. It skips hidden entries and names beginning with `!`. A folder named `Illustration` or `Illustrations`, ignoring case, selects `LocalIllustration`. Other image sets produce `LocalIcon` members.
 
-With **Provides Namespace** enabled on `Actions`, `Actions/close.imageset` becomes `.actionsClose` and looks up `Actions/close`. Without it, the member is `.close` and the lookup name is `close`. Qualified lookup names must be unique across categories. Swift members must be unique within a category.
+The **Provides Namespace** setting on `Actions` determines both the Swift member and the catalogue name for `Actions/close.imageset`.
 
-On `main` after 3.0.0-beta.1, each generated member exposes the lookup name as `rawValue` and the owning `bundle`. Members stay nonoptional and creating them does not load the image. Use a [checked lookup](tokens.md#look-up-an-image-by-name) for names received at runtime. If you commit generated Swift, regenerate asset files with the matching CLI when upgrading from beta.1.
+| Provides Namespace | Swift member | `rawValue` |
+| --- | --- | --- |
+| Enabled | `LocalIcon.actionsClose` | `"Actions/close"` |
+| Disabled | `LocalIcon.close` | `"close"` |
+
+Generated members carry the owning `bundle` and are nonoptional. Creating a reference does not load the image. Use a [checked lookup](tokens.md#look-up-an-image-by-name) for runtime names. Catalogue names must be unique across categories. Swift members must be unique within a category.
 
 Token keys and asset names become Swift identifiers. Separators start a new word, leading digits gain an underscore and reserved words are escaped. A collision such as `check-in` and `check_in` in the same scope requires a rename.
 

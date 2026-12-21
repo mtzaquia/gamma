@@ -1,6 +1,6 @@
 # Gamma
 
-> Gamma 3.0.0-beta.1 is a SwiftUI design token library for iOS 17+, macOS 14+ and watchOS 26+. Use Swift tools 6.3. Import Gamma for the public API and SwiftUI for views.
+> Gamma 3.0.0-beta.2 is a SwiftUI design token library for iOS 17+, macOS 14+ and watchOS 26+. Use Swift tools 6.3. Import Gamma for the public API and SwiftUI for views.
 
 ## Match the consumer
 
@@ -17,7 +17,7 @@ Check Package.resolved or the local package revision first. This checkout uses G
 - For a subtree, use `var changes = ThemeOverrides()`, `try changes.set(.radiusCard, modes: ["default": 20])` and `.themeOverrides(changes)`. Supply every inherited mode. A batch changes token reads while inherited styling stays in place.
 - Use `"system"` or a PostScript name. Pass stable local URLs to `.theme(..., fontURLs:)`. Preserve first-frame colors during registration. `DSText` reserves a minimum height. SwiftUI owns wrapping.
 - Use `LocalIcon` for a bundled image, `RemoteIcon` for a URL and `Icon` for either. Render local values via `Image(icon.resource)`. Asset names come from catalogues. The theme decoder skips `assets` and `illustrations`.
-- On `main` after 3.0.0-beta.1, use `LocalIcon(rawValue: name, bundle: fallback.bundle) ?? fallback` for server names. The checked lookup defaults to the main bundle. Pass the full catalogue name, including namespaces. Reserve `uncheckedName:` for generated references. [Runtime image lookup](docs/tokens.md#look-up-an-image-by-name)
+- For [server-supplied image names](docs/tokens.md#look-up-an-image-by-name), use `LocalIcon(rawValue: name, bundle: fallback.bundle) ?? fallback`. Pass the full catalogue name, including namespaces. Omitting the bundle searches the main bundle. Reserve `uncheckedName:` for generated references.
 
 ## Read the checkout
 

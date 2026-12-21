@@ -22,6 +22,7 @@ Use the [standalone CLI](code-generation.md#standalone-cli) with the same inputs
 | `decodeVariant` or `validate(against:)` | Inspect `ThemeValidationError.issues`. Keep the last accepted theme. Check all selections, including custom families and cascade modes. |
 | `try parent.applying(changes)` | The batch is rejected as a whole. Supply every inherited mode. `.themeOverrides` warns and leaves the parent in place on failure. |
 | A reader or font registration | Gamma warns in Debug and Release. The view keeps rendering with the available values. |
+| `LocalIcon(rawValue:bundle:)` returns `nil` | Check the [catalogue name and namespace](code-generation.md#asset-catalogue-rules), then the owning bundle. Use a [fallback](tokens.md#look-up-an-image-by-name) for names the installed app lacks. |
 
 For example, `colors.brand/accent.modes.dark.hex` points to the hex string in one mode. `resolver.fonts.cascades[1]` refers to the second entry in the resolver. A path ending in `stops[0]` identifies the first item of a custom array.
 

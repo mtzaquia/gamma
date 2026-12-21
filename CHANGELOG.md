@@ -1,9 +1,4 @@
-# Unreleased
-
-- Local assets expose their catalogue name as `rawValue` and their owning `bundle`. Use [checked lookups](docs/tokens.md#look-up-an-image-by-name) for server names. A missing image returns `nil`.
-- `LocalAsset.init(resource:)` has been removed. Use generated members for known images. Regenerate checked-in asset files with the matching CLI. The build plugin handles this automatically.
-
-# Gamma 3.0.0-beta.1
+# Gamma 3.0.0-beta.2
 
 Gamma 3 lets the same SwiftUI components use a bundled design system, a downloaded event theme or a local override while keeping typed token access.
 
@@ -12,7 +7,7 @@ Gamma 3 lets the same SwiftUI components use a bundled design system, a download
 - Use `"fontName": "system"` to request the platform face at the token’s size. Pass stable local URLs for named font files and collections.
 - Use `--bundle-root` with the CLI for theme folders copied intact into a resource bundle.
 - Validate a complete download with `RawTheme.decodeVariant(from:modes:validatesFontAvailability:)`. Check an existing theme with `validate(against:modes:validatesFontAvailability:)`. Inspect `ThemeValidationError.issues` to explain a rejected update.
-- Use typed local, remote or mixed image references. Generated local members carry the owning target’s image resource and respect catalogue namespaces.
+- Choose whether a component accepts bundled images, URLs or both. Generated local members expose the full catalogue name and owning bundle. A [runtime image lookup](docs/tokens.md#look-up-an-image-by-name) returns `nil` for a missing image so the app can show a fallback.
 - Pass an existing SwiftUI `Text` to `DSText` to retain inline formatting.
 
 ## Changed
@@ -32,11 +27,11 @@ Gamma 3 lets the same SwiftUI components use a bundled design system, a download
 
 ## Migration notes
 
-Pin [3.0.0-beta.1](README.md#install) with Swift tools 6.3. The deployment targets remain iOS 17, macOS 14 and watchOS 26. Start by regenerating sources, then update resolvers, custom values and component signatures. Standard `@ThemeReader` declarations and `color`, `font` and `unit` call sites can usually stay as they are.
+Pin [3.0.0-beta.2](README.md#install) with Swift tools 6.3. The deployment targets remain iOS 17, macOS 14 and watchOS 26. Regenerate checked-in Swift with the matching CLI. The build plugin regenerates its own output. Standard `@ThemeReader` declarations and `color`, `font` and `unit` call sites can usually stay as they are.
 
 ### Build and load resources
 
-| In 2.1.2 | In 3.0.0-beta.1 |
+| In 2.1.2 | In 3.0.0-beta.2 |
 | --- | --- |
 | `GammaGeneratePlugin` or `swift package generate-gamma` | Attach `GammaBuildPlugin` or run [gamma-codegen](docs/code-generation.md#standalone-cli). Remove old generated files when moving to the plugin. |
 | Comma-separated template list | Use `--template both --output Generated`. Pass all variants and each catalogue once. Use `--output-file` for a single template. |
@@ -70,6 +65,8 @@ Unwrap optional `ThemeFont` values before applying Gamma’s `.font(_:)`. Use `D
 
 Replace `Theme.IconAlias` with `LocalIcon` and `Theme.AssetAlias<IllustrationAsset>` with `LocalIllustration`. Use `LocalAsset<Kind>` for a custom category and `Image(asset.resource)` for display. Check namespaced member names after regeneration.
 
+For server names, unwrap `LocalIcon(rawValue:)` or supply a fallback. The initializer searches the main bundle by default. For package artwork, pass the owning bundle to `LocalIcon(rawValue:bundle:)`.
+
 Use `RemoteIcon` or `RemoteIllustration` for URL-only inputs. Use `Icon` or `Illustration` for [either origin](docs/tokens.md#assets) and pass `.local(.themeSpark)` or `.remote(url)`.
 
-[Full comparison with v2.1.2](https://github.com/mtzaquia/gamma/compare/v2.1.2...v3.0.0-beta.1)
+[Full comparison with v2.1.2](https://github.com/mtzaquia/gamma/compare/v2.1.2...v3.0.0-beta.2)

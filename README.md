@@ -25,13 +25,13 @@ DSText("Doors open at 7")
 
 ## Install
 
-This guide targets **Gamma 3.0.0-beta.1**. Gamma uses Swift tools 6.3 and supports iOS 17+, macOS 14+ and watchOS 26+. For an existing app, see the [2.1.2 guide](https://github.com/mtzaquia/gamma/tree/v2.1.2) or [migrate to Gamma 3](CHANGELOG.md).
+**Gamma 3.0.0-beta.2** requires Swift tools 6.3 and supports iOS 17+, macOS 14+ and watchOS 26+. For an existing app, see the [2.1.2 guide](https://github.com/mtzaquia/gamma/tree/v2.1.2) or [migrate to Gamma 3](CHANGELOG.md#migration-notes).
 
-In Xcode, add `https://github.com/mtzaquia/gamma.git` with the exact version `3.0.0-beta.1`. Link the `Gamma` product to the target that owns your design system. In Swift Package Manager, use this dependency and [configure the target](docs/code-generation.md#swift-package-targets).
+In Xcode, add `https://github.com/mtzaquia/gamma.git` with the exact version `3.0.0-beta.2`. Link the `Gamma` product to the target that owns your design system. In Swift Package Manager, use this dependency and [configure the target](docs/code-generation.md#swift-package-targets).
 
 ```swift
 dependencies: [
-  .package(url: "https://github.com/mtzaquia/gamma.git", exact: "3.0.0-beta.1"),
+  .package(url: "https://github.com/mtzaquia/gamma.git", exact: "3.0.0-beta.2"),
 ]
 ```
 
@@ -77,7 +77,8 @@ Switch appearance. The first line inherits the theme’s default text color and 
 | --- | --- |
 | Define tokens and choose modes for a view | [Theme format and modes](docs/themes.md) |
 | Configure a package, generate checked-in Swift or bundle several themes | [Code generation](docs/code-generation.md) |
-| Build typed components, register fonts or display images | [Using tokens and assets](docs/tokens.md) |
+| Build typed components or register fonts | [Using tokens and assets](docs/tokens.md) |
+| Display local or remote images and handle unknown icon names | [Choosing an image source](docs/tokens.md#assets) |
 | Switch brands, download a complete theme or override a subtree | [Variants and overrides](docs/variants.md) |
 | Add gradients with typed color references | [Custom families](docs/theme-extensions.md) |
 | Investigate missing aliases, validation errors or fallbacks | [Diagnostics](docs/diagnostics.md) |

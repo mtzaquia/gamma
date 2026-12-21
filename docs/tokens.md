@@ -36,7 +36,7 @@ TicketLabel(title: "Balcony", inset: .spacingMedium, radius: .radiusCard, ink: .
 
 `ink` can also take `.textPrimary`. Its family allows either group. At `theme.color(.)` completion offers colors. A stored group alias passes directly to the same accessor and keeps its group check.
 
-An alias encodes as its full key, such as `"brand/accent"`. Its `tokenGroup` is `"brand"` and its `tokenName` is `"accent"`. A standalone decoded string has no theme to check against. Resolution verifies the token and group. [Aliases embedded in custom payloads](theme-extensions.md#validation-and-failures) can be checked before installation.
+For a token key received at runtime, use `Theme.Alias<Theme.Colors>(rawValue: "brand/accent")`. The alias encodes as its full key. Its `tokenGroup` is `"brand"` and its `tokenName` is `"accent"`. Creating the alias does not require a theme. Resolution verifies the token and group. [Aliases embedded in custom payloads](theme-extensions.md#validation-and-failures) can be checked before installation.
 
 ## Colors and units
 
@@ -101,7 +101,7 @@ A generated member like `.themeSpark` knows which bundle owns the image. Use `Im
 
 ### Look up an image by name
 
-The following API is available on `main` after 3.0.0-beta.1. A server may send the name of an icon added in a newer app version. Look it up once when handling the response and choose a bundled fallback.
+A server may send the name of an icon added in a newer app version. Look it up once when handling the response. Using the fallback’s bundle also works when a package owns the artwork.
 
 ```swift
 func eventIcon(named name: String) -> LocalIcon {
@@ -110,7 +110,9 @@ func eventIcon(named name: String) -> LocalIcon {
 }
 ```
 
-Use the catalogue name (`LocalIcon.themeSpark.rawValue` is `"theme-spark"` in the sample), including any [namespaces](code-generation.md#asset-catalogue-rules). `LocalIcon(rawValue:)` searches the main bundle. Both initializers return `nil` if the platform cannot load the image. The lookup checks availability only. If the server can select **only icons**, map accepted names to generated icon members.
+Pass the full [catalogue name](code-generation.md#asset-catalogue-rules), including namespaces. In the sample, `LocalIcon.themeSpark.rawValue` is `"theme-spark"`. For images in the main bundle, use `LocalIcon(rawValue: name)`. Both initializers return `nil` if the platform cannot load the image.
+
+The platform can find an image by name even if it belongs to another category. To limit a server to specific icons, map accepted names to generated icon members.
 
 Reserve `init(uncheckedName:bundle:)` for known catalogue entries. Passing a missing resource to `UIImage(resource:)` or `NSImage(resource:)` can crash the app.
 
