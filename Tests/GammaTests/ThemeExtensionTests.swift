@@ -243,12 +243,11 @@ struct ThemeExtensionTests {
     @Test("Off-main reads share immutable values by type and isolate value mutations")
     func payloadOwnership() async throws {
         let theme = try decode(Self.themeJSON)
+        let modes = TestExtensionModeResolver().modes(for: .init(
+            colorScheme: .light, layoutDirection: .leftToRight, horizontalSizeClass: nil
+        ))
+        let proxy = ThemeProxy(theme: theme, modes: modes, colorScheme: .light)
         try await Task.detached {
-            let proxy = ThemeProxy(snapshot: .init(
-                theme: theme, modeResolver: TestExtensionModeResolver(),
-                context: .init(colorScheme: .light, layoutDirection: .leftToRight, horizontalSizeClass: nil),
-                fontsPending: false
-            ))
             let alias = Theme.Alias<ReferenceGradients>(rawValue: "brand/hero")
             let first = try #require(proxy.resolve(alias))
             let second = try #require(proxy.resolve(alias))
@@ -269,11 +268,7 @@ struct ThemeExtensionTests {
         let broken = good.replacingOccurrences(of: #""stops":[]"#, with: #""stops":42"#)
         let reference = try decode(good)
         let invalid = try decode(broken)
-        let proxy = ThemeProxy(snapshot: .init(
-            theme: invalid, modeResolver: TestExtensionModeResolver(),
-            context: .init(colorScheme: .light, layoutDirection: .leftToRight, horizontalSizeClass: nil),
-            fontsPending: false
-        ))
+        let proxy = ThemeProxy(theme: invalid, modes: light, colorScheme: .light)
         #expect(proxy.resolve(Theme.TestGradients.BrandAlias.brandHero)?.stops == ["color/start", "color/end"])
         #expect(proxy.resolve(Theme.Alias<Theme.TestGradients>(rawValue: "brand/extra")) == nil)
         #expect(throws: ThemeValidationError.self) {

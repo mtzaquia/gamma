@@ -20,6 +20,7 @@
 //  SOFTWARE.
 //
 
+import GammaSchema
 import SwiftUI
 
 /// A property wrapper that resolves the active theme's tokens for the current SwiftUI environment.
@@ -31,10 +32,28 @@ import SwiftUI
 /// ```
 @propertyWrapper
 nonisolated public struct ThemeReader: DynamicProperty {
-    /// The token reader for the current environment snapshot.
-    public var wrappedValue: ThemeProxy
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.theme) private var theme
+    @Environment(\.themeModeResolver) private var modeResolver
+    @Environment(\.themeFontsPending) private var fontsPending
 
-    public init(wrappedValue: ThemeProxy = ThemeProxy()) {
-        self.wrappedValue = wrappedValue
+    /// The snapshot for the current SwiftUI update.
+    public private(set) var wrappedValue: ThemeProxy = .empty
+
+    /// Creates a reader that SwiftUI populates before evaluating the view body.
+    public init() {}
+
+    /// Selects modes once for all token reads in the upcoming body evaluation.
+    public mutating func update() {
+        let context = ThemeModeContext(
+            colorScheme: colorScheme,
+            layoutDirection: layoutDirection,
+            horizontalSizeClass: horizontalSizeClass
+        )
+        let modes = modeResolver.modes(for: context)
+        ThemeDiagnostics.validate(theme, modes: modes, validatesFontAvailability: !fontsPending)
+        wrappedValue = ThemeProxy(theme: theme, modes: modes, colorScheme: colorScheme)
     }
 }

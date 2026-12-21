@@ -39,6 +39,7 @@ let package = Package(
 '''.replace("GAMMA_PATH", json.dumps(str(gamma))))
     (target / "main.swift").write_text('''import Foundation
 import Gamma
+import SwiftUI
 
 public extension Theme.Gradients {
     nonisolated struct Value: Codable, Sendable {
@@ -61,6 +62,19 @@ extension ThemeProxy {
 
     nonisolated func gradient(_ alias: some ThemeTokenAlias<Theme.Gradients>) -> Theme.Gradients.Value? {
         resolve(alias.themeAlias)
+    }
+}
+
+struct Card: View {
+    @ThemeReader private var theme
+
+    var body: some View {
+        Text("Card").foregroundStyle(theme.color(.contentText))
+            .padding(theme.unit(.spacingDefault))
+    }
+
+    func snapshot() -> @Sendable () -> CGFloat {
+        { [theme] in theme.unit(.spacingDefault) }
     }
 }
 
@@ -134,6 +148,16 @@ print("Loaded all variants", spacing.rawValue)
         assert call in diagnostic, diagnostic
     wrong_family.unlink()
     print("PASS: direct and stored aliases retain family restrictions across shared names", flush=True)
+    invalid_reader = target / "InvalidReader.swift"
+    for statement in ["_ = ThemeProxy()", "_ = ThemeReader(wrappedValue: proxy)", "reader.wrappedValue = proxy"]:
+        invalid_reader.write_text(
+            "import Gamma\nfunc invalid(_ proxy: ThemeProxy, _ reader: inout ThemeReader) {\n"
+            f"    {statement}\n}}\n"
+        )
+        diagnostic = swift(package, "build", fails=True)
+        assert statement in diagnostic, diagnostic
+    invalid_reader.unlink()
+    print("PASS: views can capture a Sendable snapshot but cannot construct or replace it", flush=True)
     generated, = (package / ".build").rglob("Gamma+Tokens.generated.swift")
     source = generated.read_bytes()
     destination = package / "Tokens.swift"

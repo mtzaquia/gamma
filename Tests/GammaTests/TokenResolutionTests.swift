@@ -38,12 +38,7 @@ struct TokenResolutionTests {
     }
 
     private func proxy(_ theme: RawTheme) -> ThemeProxy {
-        ThemeProxy(snapshot: .init(
-            theme: theme,
-            modeResolver: DefaultThemeModeResolver(),
-            context: .init(colorScheme: .light, layoutDirection: .leftToRight, horizontalSizeClass: nil),
-            fontsPending: false
-        ))
+        ThemeProxy(theme: theme, modes: .init(), colorScheme: .light)
     }
 
     @Test("A rejected color alias cannot replace a valid color in another reader")

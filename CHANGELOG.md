@@ -35,6 +35,10 @@ AppRoot()
 
 See [Mode resolution](docs/modes.md) and [Theme extensions](docs/theme-extensions.md) for complete examples.
 
+## Reading the theme
+
+Keep using `@ThemeReader private var theme` and declaring custom accessors on `ThemeProxy`. The reader now owns all SwiftUI environment observation. Its wrapped value is a read-only, `Sendable` snapshot. Replace direct `ThemeProxy()` construction, manual `update()` calls on the proxy and `ThemeReader(wrappedValue:)` with a reader in the view. Pass its current value to helpers that need a proxy.
+
 ## Overrides and downloaded themes
 
 Replace `ThemeOverrides(tokens:)` and `ThemeTokenOverride` with a mutable batch. Replace `WithThemeOverrides` with the view modifier. For alias group errors, catch `ThemeValidationError` in place of `ThemeTokenOverrideError`.

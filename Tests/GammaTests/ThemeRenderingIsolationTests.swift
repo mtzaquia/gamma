@@ -27,9 +27,8 @@ import Testing
 
 @Suite("Theme rendering isolation")
 struct ThemeRenderingIsolationTests {
-    @Test("SwiftUI can use both DynamicProperty conformances from a nonisolated context")
-    nonisolated func dynamicPropertyConformancesAreNonisolated() {
-        requireNonisolatedDynamicProperty(ThemeProxy.self)
+    @Test("SwiftUI can update the reader in a nonisolated context")
+    nonisolated func readerIsNonisolated() {
         requireNonisolatedDynamicProperty(ThemeReader.self)
     }
 
@@ -67,17 +66,13 @@ struct ThemeRenderingIsolationTests {
         environment.theme = theme
         environment.themeModeResolver = modeResolver
 
-        let snapshot = ThemeProxy.Snapshot(
-            theme: environment.theme,
-            modeResolver: environment.themeModeResolver,
-            context: context,
-            fontsPending: environment.themeFontsPending
-        )
-        #expect(snapshot.modes == modeResolver.modes(for: context))
-        #expect(snapshot.modes.fonts.primary == "default")
-        #expect(theme.validationIssues(selections: [snapshot.modes]).isEmpty)
+        let modes = environment.themeModeResolver.modes(for: context)
+        ThemeDiagnostics.validate(environment.theme, modes: modes)
+        #expect(modes == modeResolver.modes(for: context))
+        #expect(modes.fonts.primary == "default")
+        #expect(theme.validationIssues(selections: [modes]).isEmpty)
 
-        let proxy = ThemeProxy(snapshot: snapshot)
+        let proxy = ThemeProxy(theme: environment.theme, modes: modes, colorScheme: context.colorScheme)
         let color = proxy.color(Theme.Alias<Theme.Colors>(rawValue: "content/text"))
         let font = proxy.font(Theme.Alias<Theme.Fonts>(rawValue: "typography/body"))
         let unit = proxy.unit(Theme.Alias<Theme.Units>(rawValue: "spacing/default"))

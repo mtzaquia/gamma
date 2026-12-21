@@ -23,74 +23,16 @@
 import GammaSchema
 import SwiftUI
 
-/// Provides access to the active theme's resolved design tokens.
+/// An immutable snapshot of the theme and modes selected for a view update.
 ///
-/// Obtain a ``ThemeProxy`` via the ``ThemeReader`` property wrapper. The proxy
-/// resolves aliases to their concrete values and adapts to color scheme,
-/// layout direction, and Dynamic Type size automatically.
-nonisolated public struct ThemeProxy: DynamicProperty {
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.layoutDirection) private var layoutDirection
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.theme) private var theme
-    @Environment(\.themeModeResolver) private var modeResolver
-    @Environment(\.themeFontsPending) private var fontsPending
+/// Read the current value through ``ThemeReader``. A copy passed to a helper
+/// or task keeps the same theme and selections after the view updates.
+nonisolated public struct ThemeProxy: Sendable {
+    static let empty = Self(theme: .empty, modes: .init(), colorScheme: .light)
 
-    private var snapshot: Snapshot?
-
-    nonisolated struct Snapshot: Sendable {
-        let theme: RawTheme
-        let modes: ThemeModes
-        let colorScheme: ColorScheme
-
-        init(
-            theme: RawTheme,
-            modeResolver: any ThemeModeResolving,
-            context: ThemeModeContext,
-            fontsPending: Bool
-        ) {
-            self.theme = theme
-            modes = modeResolver.modes(for: context)
-            colorScheme = context.colorScheme
-            ThemeDiagnostics.validate(
-                theme,
-                modes: modes,
-                validatesFontAvailability: !fontsPending
-            )
-        }
-    }
-
-    private func makeSnapshot() -> Snapshot {
-        Snapshot(
-            theme: theme,
-            modeResolver: modeResolver,
-            context: ThemeModeContext(
-                colorScheme: colorScheme,
-                layoutDirection: layoutDirection,
-                horizontalSizeClass: horizontalSizeClass
-            ),
-            fontsPending: fontsPending
-        )
-    }
-
-    private var currentSnapshot: Snapshot {
-        snapshot ?? makeSnapshot()
-    }
-
-    var selectedModes: ThemeModes { currentSnapshot.modes }
-
-    /// You do not initialise this entity directly. Use ``ThemeReader`` to acquire an instance instead.
-    public init() {}
-
-    init(snapshot: Snapshot) {
-        self.snapshot = snapshot
-    }
-
-    /// Captures one coherent environment snapshot for the upcoming body evaluation.
-    /// SwiftUI calls this after updating the nested environment properties.
-    public mutating func update() {
-        snapshot = makeSnapshot()
-    }
+    let theme: RawTheme
+    let modes: ThemeModes
+    let colorScheme: ColorScheme
 }
 
 nonisolated public extension ThemeProxy {
@@ -108,17 +50,15 @@ nonisolated public extension ThemeProxy {
         _ alias: Theme.Alias<Scope>
     ) -> Scope.Family.Value?
     where Scope.Family: ThemeExtension {
-        let snapshot = currentSnapshot
-
-        guard let name = snapshot.modes[Scope.Family.self], !name.isEmpty else {
-            snapshot.fail(alias, "the resolver did not provide a non-empty mode name")
+        guard let name = modes[Scope.Family.self], !name.isEmpty else {
+            fail(alias, "the resolver did not provide a non-empty mode name")
             return nil
         }
         do {
-            let raw = try snapshot.theme.family(Scope.Family.self)?.tokens[alias.rawValue]
-            return snapshot.token(raw, for: alias).flatMap { snapshot.mode(name, in: $0, for: alias) }
+            let raw = try theme.family(Scope.Family.self)?.tokens[alias.rawValue]
+            return token(raw, for: alias).flatMap { mode(name, in: $0, for: alias) }
         } catch {
-            snapshot.fail(alias, "the payload is invalid: \(themeDecodingDescription(error))")
+            fail(alias, "the payload is invalid: \(themeDecodingDescription(error))")
             return nil
         }
     }
@@ -139,13 +79,12 @@ nonisolated public extension ThemeProxy {
 
     private func resolveColor<Scope: ThemeAliasScope>(_ alias: Theme.Alias<Scope>) -> Color
     where Scope.Family == Theme.Colors {
-        let snapshot = currentSnapshot
-        let token = snapshot.token(snapshot.theme.colors[alias.rawValue], for: alias)
-        let selection = snapshot.modes.colors
+        let color = token(theme.colors[alias.rawValue], for: alias)
+        let selection = modes.colors
         return ColorPair(
-            light: token.flatMap { snapshot.mode(selection.light, in: $0, for: alias) },
-            dark: token.flatMap { snapshot.mode(selection.dark, in: $0, for: alias) }
-        ).color(for: snapshot.colorScheme)
+            light: color.flatMap { mode(selection.light, in: $0, for: alias) },
+            dark: color.flatMap { mode(selection.dark, in: $0, for: alias) }
+        ).color(for: colorScheme)
     }
 
     /// Resolves a font alias to a ``ThemeFont`` for the current layout direction.
@@ -165,16 +104,15 @@ nonisolated public extension ThemeProxy {
 
     private func resolveFont<Scope: ThemeAliasScope>(_ alias: Theme.Alias<Scope>) -> ThemeFont
     where Scope.Family == Theme.Fonts {
-        let snapshot = currentSnapshot
-        let selection = snapshot.modes.fonts
-        guard let font = snapshot.token(snapshot.theme.fonts[alias.rawValue], for: alias),
-              let primary = snapshot.mode(selection.primary, in: font, for: alias)
+        let selection = modes.fonts
+        guard let font = token(theme.fonts[alias.rawValue], for: alias),
+              let primary = mode(selection.primary, in: font, for: alias)
         else { return .fallback }
 
         return ThemeFont(
             fontName: primary.fontName,
             cascadeFontNames: selection.cascades.compactMap {
-                snapshot.mode($0, in: font, for: alias)?.fontName
+                mode($0, in: font, for: alias)?.fontName
             },
             fontSize: primary.fontSize,
             lineHeight: primary.lineHeight,
@@ -199,13 +137,12 @@ nonisolated public extension ThemeProxy {
 
     private func resolveUnit<Scope: ThemeAliasScope>(_ alias: Theme.Alias<Scope>) -> CGFloat
     where Scope.Family == Theme.Units {
-        let snapshot = currentSnapshot
-        guard let unit = snapshot.token(snapshot.theme.units[alias.rawValue], for: alias) else { return 0 }
-        return snapshot.mode(snapshot.modes.units, in: unit, for: alias) ?? 0
+        guard let unit = token(theme.units[alias.rawValue], for: alias) else { return 0 }
+        return mode(modes.units, in: unit, for: alias) ?? 0
     }
 }
 
-nonisolated private extension ThemeProxy.Snapshot {
+nonisolated private extension ThemeProxy {
     func token<Scope, Token: ThemeToken>(
         _ raw: Token?,
         for alias: Theme.Alias<Scope>

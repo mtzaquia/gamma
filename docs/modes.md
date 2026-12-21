@@ -74,6 +74,8 @@ The standard resolver does not vary fonts or units with layout direction or size
 
 Each `@ThemeReader` selects modes for its own color scheme, layout direction, and horizontal size class when SwiftUI updates it. All token reads in that snapshot share one selection. Two views under the same theme can use different modes if one has a local environment override.
 
+The wrapped value is an immutable, `Sendable` `ThemeProxy`. Pass it to a helper or capture it in a task when you want the theme and modes from that update. A saved copy keeps those selections even after the view changes. Read the property again in the view body to get the current snapshot.
+
 SwiftUI can update readers off the main actor. `ThemeModeResolving` is `Sendable`, and `modes(for:)` runs synchronously wherever the reader updates. Keep the calculation inexpensive and free of side effects. Build the resolver from the values it needs in the view that installs the theme.
 
 ```swift

@@ -43,10 +43,38 @@ struct ThemeReaderLifecycleTests {
 
         await render(window)
 
-        #expect(observations.first?.additionalResolutions == 0)
+        #expect(counter.value > 0)
+        #expect(observations.allSatisfy { $0.additionalResolutions == 0 })
         #expect(observations.first?.unit == 12)
         #expect(observations.first?.fontName == "Helvetica")
         window.isHidden = true
+    }
+
+    @Test("A captured proxy keeps its original theme and modes across updates and tasks")
+    func capturedProxyIsStable() async throws {
+        let counter = ResolutionCounter()
+        let model = try LifecycleModel(themeJSON: Self.themeJSON(compactUnit: 12))
+        var observations: [LifecycleObservation] = []
+        let window = makeWindow(model: model, resolver: CountingModeResolver(counter: counter)) {
+            observations.append($0)
+        }
+        defer { window.isHidden = true }
+        await render(window)
+        let compact = try #require(observations.last?.proxy)
+
+        model.horizontalSizeClass = .regular
+        await render(window)
+        let regular = try #require(observations.last?.proxy)
+
+        model.horizontalSizeClass = .compact
+        model.theme = try JSONDecoder().decode(RawTheme.self, from: Data(Self.themeJSON(compactUnit: 18).utf8))
+        await render(window)
+        let replacement = try #require(observations.last?.proxy)
+        let values = await Task.detached {
+            [compact, regular, replacement].map { $0.unit(LifecycleUnitAlias(rawValue: "spacing/default")) }
+        }.value
+        #expect(values == [12, 24, 18])
+        #expect(observations.allSatisfy { $0.additionalResolutions == 0 })
     }
 
     @Test("System environment and same-ID server theme changes update immediately")
@@ -347,6 +375,7 @@ private struct LifecycleProbe: View {
         let dark = uiColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
 
         onResolve(LifecycleObservation(
+            proxy: theme,
             additionalResolutions: counter.value - before,
             unit: unit,
             fontName: font.uiFont(for: dynamicTypeSize).fontName,
@@ -359,6 +388,7 @@ private struct LifecycleProbe: View {
 }
 
 private struct LifecycleObservation {
+    let proxy: ThemeProxy
     let additionalResolutions: Int
     let unit: CGFloat
     let fontName: String

@@ -110,7 +110,7 @@ private struct OverrideModifier: ViewModifier {
     let overrides: ThemeOverrides
 
     func body(content: Content) -> some View {
-        content.transformEnvironment(\.theme) { @Sendable [overrides, modes = reader.selectedModes] theme in
+        content.transformEnvironment(\.theme) { @Sendable [overrides, modes = reader.modes] theme in
             do {
                 theme = try theme.applying(overrides, modes: modes)
                 ThemeDiagnostics.overridesApplied(theme, overrides: overrides)
