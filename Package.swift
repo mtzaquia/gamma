@@ -16,7 +16,6 @@ let package = Package(
         .library(name: "Gamma", targets: ["Gamma"]),
         .executable(name: "gamma-codegen", targets: ["gamma-codegen"]),
         .plugin(name: "GammaBuildPlugin", targets: ["GammaBuildPlugin"]),
-        .plugin(name: "GammaGeneratePlugin", targets: ["GammaGeneratePlugin"]),
     ],
     targets: [
         .target(
@@ -36,21 +35,6 @@ let package = Package(
         .plugin(
             name: "GammaBuildPlugin",
             capability: .buildTool(),
-            dependencies: ["gamma-codegen"]
-        ),
-        .plugin(
-            name: "GammaGeneratePlugin",
-            capability: .command(
-                intent: .custom(
-                    verb: "generate-gamma",
-                    description: "Generate Gamma Aliases"
-                ),
-                permissions: [
-                    .writeToPackageDirectory(
-                        reason: "This command writes and updates generated Swift sources for the selected targets."
-                    ),
-                ]
-            ),
             dependencies: ["gamma-codegen"]
         ),
         .testTarget(

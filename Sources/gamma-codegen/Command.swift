@@ -56,8 +56,6 @@ struct GammaCodegenCommand {
         let themeInputs = options.inputURLs.filter {
             $0.pathExtension.caseInsensitiveCompare("xcassets") != .orderedSame
         }
-        let assetInputs = options.inputURLs
-
         if themeInputs.isEmpty {
             guard templates.contains(.assets) else {
                 throw CodeGenerationCLIError(
@@ -79,20 +77,26 @@ struct GammaCodegenCommand {
             throw CodeGenerationCLIError("--output or --output-file is required")
         }
 
-        for template in templates {
-            let inputs = template == .tokens ? themeInputs : assetInputs
+        // Validate and render every requested template before replacing any existing output.
+        let outputs = try templates.map { template in
+            let inputs = template == .tokens ? themeInputs : options.inputURLs
             let result = try GammaCodeGenerator.generate(
                 inputURLs: inputs,
-                template: template
+                template: template,
+                bundleRoots: options.bundleRoots
             )
 
             let outputURL = options.outputFileURL
                 ?? options.outputDirectoryURL!.appendingPathComponent(template.defaultOutputFileName)
+            return (outputURL, result.source, inputs)
+        }
+
+        for (outputURL, source, inputs) in outputs {
             try FileManager.default.createDirectory(
                 at: outputURL.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            try result.source.write(to: outputURL, atomically: true, encoding: .utf8)
+            try source.write(to: outputURL, atomically: true, encoding: .utf8)
             let inputDescription = inputs.map(\.path).joined(separator: ", ")
             print("✓ Generated \(outputURL.path) from \(inputDescription)")
         }

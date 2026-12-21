@@ -34,6 +34,15 @@ AppRoot()
 
 See [Mode resolution](docs/modes.md) and [Theme extensions](docs/theme-extensions.md) for complete examples.
 
+## Code generation
+
+Gamma 3 removes `GammaGeneratePlugin` and the `swift package generate-gamma` command. Choose one of these paths for each target.
+
+- Attach `GammaBuildPlugin` to generate aliases at build time. Remove any previously generated source files from the target to avoid duplicate declarations.
+- For checked-in sources, run [the standalone CLI](docs/code-generation.md#standalone-cli). Use `--output-file` for an existing filename such as `Generated/Gamma/Gamma+Tokens.generated.swift`. Clean up obsolete files explicitly.
+
+Pass all variants together for contract validation. Generated `ThemeResource.fileName` values now include the bundle-relative path for copied folders. Regenerate checked-in references for nested resources.
+
 ## Resolution and caching
 
 - Gamma reads units directly and caches dynamic colors by both selected color values. A rejected alias from the wrong group no longer affects valid color reads.

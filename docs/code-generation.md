@@ -1,6 +1,6 @@
 # Code generation
 
-Gamma generates Swift aliases from `*.theme.json` files and `.xcassets` catalogues. The generator is a Swift library shared by the build plugin, command plugin, and executable; every entry point produces the same deterministic source.
+Gamma generates Swift aliases from `*.theme.json` files and `.xcassets` catalogues. The build plugin invokes the same `gamma-codegen` executable you can run from a terminal. Choose one generation method per target to avoid compiling duplicate declarations.
 
 ## Build plugin
 
@@ -30,52 +30,54 @@ The plugin recursively discovers files ending exactly in `.theme.json` and direc
 
 If the plug-in does not discover a `*.theme.json` input, it fails the build with the likely filename and target-membership fixes, even when it finds an asset catalogue. A recognized but malformed theme reaches the generator and fails the build with schema diagnostics.
 
-All `*.theme.json` files in one target are treated as variants of one theme family. Their existing JSON format does not change. The plugin generates one token file and checks that every variant defines the same alias contract, failing with both paths when aliases drift.
+## Multiple themes
 
-## Command plugin
+The plugin sends every `*.theme.json` file in the target to one token generation step. Gamma emits one `ThemeResource` for each filename and one set of typed aliases shared by every variant.
 
-Use `GammaGeneratePlugin` when generated files should live in the source tree.
+- All variants must have the same full keys and groups for colors, fonts, units, and each nonempty custom family. An empty custom dictionary generates no declarations.
+- Values and descriptions can differ. The app’s resolver must select valid mode names for the active theme.
+- Resource names must be distinct after Swift identifier normalization, even in different folders.
 
-In Xcode, right-click the package and choose **Generate Gamma Aliases**. From SwiftPM:
+For example, `Base.theme.json` and `Night.theme.json` can give `spacing/medium` different values. Moving that key to `radius/medium` in just one file breaks the contract. Gamma reports the reference and variant paths and lists missing and extra aliases by family.
 
-```sh
-swift package \
-  --allow-writing-to-package-directory \
-  generate-gamma
+SwiftPM can process a file and copy a folder in the same target.
+
+```swift
+resources: [
+  .process("Base.theme.json"),
+  .copy("Themes"),
+]
 ```
 
-With no arguments, the command discovers supported inputs target by target. Output names are always `Gamma+Tokens.generated.swift` and `Gamma+Assets.generated.swift`, so adding, removing, or renaming inputs does not change the output paths. SwiftPM output lives under `Generated/Gamma` in the source target directory. Xcode output lives under `Generated/Gamma/<target-id>` in the project directory; add those sources to the corresponding target when using a project with explicit file membership.
+With `Themes/Variants/Night.theme.json` inside the copied folder, the generated references are `ThemeResource.base` and `ThemeResource.night`. Each includes its bundle-relative path. In a Swift package, use the bundle of the target containing the resources.
 
-After every template for a target generates successfully, the command removes obsolete Gamma-generated files found in that target’s source list or generation directories, including legacy input-derived filenames. Files without Gamma’s generated header are preserved. Explicit executable options continue to write only the requested outputs.
-
-Pass executable options after the command for explicit generation:
-
-```sh
-swift package \
-  --allow-writing-to-package-directory \
-  generate-gamma \
-  --input Sources/MyFeature/App.theme.json \
-  --output Sources/MyFeature/Generated \
-  --template tokens
+```swift
+AppRoot()
+  .theme(useNightTheme ? ThemeResource.night : .base, bundle: .module)
 ```
 
-Do not attach the build plugin and compile checked-in command-plugin output for the same input. Both files declare the same aliases.
+## Standalone CLI
 
-## Executable
-
-Use the executable from another build system or while debugging generation:
+Use the executable for checked-in Swift files or another build system. Run this from the Gamma package directory, adjusting the paths to your project. Pass every variant in the same invocation so Gamma can check the contract.
 
 ```sh
 swift run gamma-codegen \
-  --input path/to/App.theme.json \
-  --output path/to/Generated \
+  --input /path/to/Base.theme.json \
+  --input /path/to/Themes/Variants/Night.theme.json \
+  --bundle-root /path/to/Themes \
+  --output-file /path/to/Generated/Gamma+Tokens.generated.swift \
   --template tokens
 ```
+
+A bundle root describes a folder copied intact. Supply each theme file explicitly, including files inside that folder. Omit the root for files processed into the top level of the bundle.
+
+The CLI renders every requested template before writing files. A validation failure leaves the existing output in place. Successful runs replace the requested files, including edits. The CLI leaves other files alone. Remove obsolete outputs from the target when you stop generating them.
 
 | Option | Meaning |
 | --- | --- |
 | `--input`, `-i` | A theme JSON file or `.xcassets` catalogue. Repeat for a theme family or mixed inputs. |
-| `--output`, `-o` | Output directory with an inferred filename. |
+| `--bundle-root` | Directory copied intact into the bundle. Repeat for multiple folders. |
+| `--output`, `-o` | Directory for `Theme+Tokens.generated.swift` or `Theme+Assets.generated.swift`. |
 | `--output-file` | Exact output path; requires one template. |
 | `--template`, `-t` | `tokens`, `assets`, `both`, or a comma-separated list. |
 
@@ -106,16 +108,6 @@ A token with an empty `group` is available only through its family scope, such a
 
 Grouped keys must contain exactly two non-empty components and begin with the exact `group` value. An empty group requires a single-component key. Generation fails instead of silently deriving a different group from the key.
 
-Pass `--input` more than once to validate and generate a theme family explicitly:
-
-```sh
-swift run gamma-codegen \
-  --input BrandDefault.theme.json \
-  --input BrandHighContrast.theme.json \
-  --output Generated \
-  --template tokens
-```
-
 ## Asset catalogue rules
 
 - Image sets are discovered recursively.
@@ -129,8 +121,8 @@ swift run gamma-codegen \
 If aliases are unavailable, verify these in order:
 
 1. The theme filename ends in `.theme.json` and belongs to the consuming target.
-2. The JSON is also a target resource; generation does not by itself copy the file into the runtime bundle.
-3. `GammaBuildPlugin` is attached to that target—not only added as a package product—and Xcode has permission to run it.
+2. The JSON belongs to the target’s bundled resources.
+3. `GammaBuildPlugin` is attached to that target and Xcode has permission to run it.
 4. The build log contains both `Apply build tool plug-in “GammaBuildPlugin”` and `Generated Gamma+Tokens.generated.swift`.
 5. If several themes are present, read the generator's contract-drift error before looking for missing Swift members.
 6. After changing package-plugin sources while Xcode is open, use **Product → Clean Build Folder** and reopen the project if Xcode kept an old package build plan.

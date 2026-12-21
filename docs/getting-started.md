@@ -166,7 +166,7 @@ HighContrastRoot()
   .theme(.brandHighContrast)
 ```
 
-Those files form one theme family and therefore generate one shared alias surface. Every variant must define the same aliases and group assignment for colors, fonts, units, and custom families. If they drift, generation fails with the paths and exact missing, extra, or moved aliases.
+The variants share one set of aliases. Each must define the same full keys and groups for colors, fonts, units, and nonempty custom families. Gamma reports missing and extra keys with both file paths. See [Multiple themes](code-generation.md#multiple-themes) for copied folders and CLI generation.
 
 This contract check applies to files visible to the generator. If a theme exists only on a server, it must preserve the aliases compiled into the client. Its schema and resolver-selected modes are validated at runtime; a missing compiled token that was not otherwise required by the schema is diagnosed when `@ThemeReader` tries to resolve it.
 

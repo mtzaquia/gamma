@@ -31,7 +31,7 @@ import os
 /// then reuses the cached value. Supplied fonts register asynchronously and
 /// refresh text in place. Resource changes activate on the same view update.
 public struct ThemeResource: Hashable, Sendable {
-    /// The complete resource filename, including `.theme.json`.
+    /// The bundle-relative resource path, including `.theme.json`.
     public let fileName: String
 
     public init(fileName: String) {
@@ -44,13 +44,12 @@ public struct ThemeResource: Hashable, Sendable {
     }
 
     nonisolated static func load(fileName: String, from bundle: Bundle) throws -> RawTheme {
-        let fileURL = URL(fileURLWithPath: fileName)
-        let resourceName = fileURL.deletingPathExtension().lastPathComponent
-        let resourceExtension = fileURL.pathExtension
-        guard let url = bundle.url(
-            forResource: resourceName,
-            withExtension: resourceExtension.isEmpty ? nil : resourceExtension
-        ) else {
+        let parts = fileName.split(separator: "/")
+        let name = parts.last.map(String.init)
+        let directory = parts.dropLast().joined(separator: "/")
+        guard !parts.contains(".."), let name,
+              let url = bundle.url(forResource: name, withExtension: nil, subdirectory: directory.isEmpty ? nil : directory)
+        else {
             throw ThemeResourceError.notFound(fileName: fileName, bundle: bundle.bundleURL)
         }
 

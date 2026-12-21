@@ -91,11 +91,18 @@ public enum GammaCodeGenerator {
     }
 
     /// Generates one declaration surface from every matching input in a target.
-    /// Multiple themes must expose the same token contract; this keeps theme
-    /// variants from drifting away from the aliases compiled into the app.
+    /// All theme variants in a token invocation must expose the same aliases.
+    ///
+    /// - Parameters:
+    ///   - inputURLs: The complete set of theme files or asset catalogues.
+    ///   - template: The declarations to generate.
+    ///   - bundleRoots: Folders copied intact into the bundle. Other files use flat names.
+    /// - Returns: The rendered Swift source.
+    /// - Throws: A generation error for invalid inputs or incompatible variants.
     public static func generate(
         inputURLs: [URL],
-        template: GenerationTemplate
+        template: GenerationTemplate,
+        bundleRoots: [URL] = []
     ) throws -> GenerationOutput {
         let inputURLs = Array(Set(inputURLs.map(\.standardizedFileURL))).sorted { $0.path < $1.path }
         guard !inputURLs.isEmpty else {
@@ -104,16 +111,16 @@ public enum GammaCodeGenerator {
 
         switch template {
         case .tokens:
-            guard inputURLs.allSatisfy({ !$0.pathExtension.caseInsensitiveCompare("xcassets").isOrderedSame }) else {
+            guard inputURLs.allSatisfy({ $0.pathExtension.lowercased() != "xcassets" }) else {
                 throw CodeGenerationError.invalidInput(
                     "The tokens template requires a JSON theme input; .xcassets inputs support assets only."
                 )
             }
             let documents = try inputURLs.map { url in
-                return (url: url, document: try decodeDocument(at: url))
+                (url: url, document: try decodeDocument(at: url))
             }
             try validateSharedTokenContract(documents)
-            return GenerationOutput(source: try renderTokens(documents))
+            return GenerationOutput(source: try renderTokens(documents, bundleRoots: bundleRoots))
 
         case .assets:
             let catalogue = try mergeAssetInputs(inputURLs)
@@ -129,12 +136,11 @@ public enum GammaCodeGenerator {
 
 private extension GammaCodeGenerator {
     struct ThemeDocument: Decodable {
-        var colors: [String: Token] = [:]
-        var fonts: [String: Token] = [:]
-        var units: [String: Token] = [:]
-        var assets: [String: Asset] = [:]
-        var illustrations: [String: Asset] = [:]
-        var extensions: [String: [String: ExtensionToken]] = [:]
+        static let builtIns = ["colors", "fonts", "units"]
+        var families: [String: [TokenAccessorDeclaration]]
+        var customFamilies: [String] { Set(families.keys).subtracting(Self.builtIns).sorted() }
+        let assets: [String: Asset]
+        let illustrations: [String: Asset]
 
         private enum CodingKeys: String, CodingKey {
             case assets, illustrations
@@ -142,9 +148,11 @@ private extension GammaCodeGenerator {
 
         init(from decoder: any Decoder) throws {
             let theme = try RawTheme(from: decoder)
-            colors = theme.colors.mapValues { .init(group: $0.group, description: $0.description) }
-            fonts = theme.fonts.mapValues { .init(group: $0.group, description: $0.description) }
-            units = theme.units.mapValues { .init(group: $0.group, description: $0.description) }
+            families = [
+                "colors": theme.colors.map { .init(key: $0.key, group: $0.value.group, description: $0.value.description) },
+                "fonts": theme.fonts.map { .init(key: $0.key, group: $0.value.group, description: $0.value.description) },
+                "units": theme.units.map { .init(key: $0.key, group: $0.value.group, description: $0.value.description) },
+            ]
 
             let container = try decoder.container(keyedBy: CodingKeys.self)
             assets = try container.decodeIfPresent([String: Asset].self, forKey: .assets) ?? [:]
@@ -173,7 +181,9 @@ private extension GammaCodeGenerator {
                         )
                     }
                 }
-                extensions[key.stringValue] = tokens
+                families[key.stringValue] = tokens.map {
+                    .init(key: $0.key, group: $0.value.group, description: $0.value.description)
+                }
             }
         }
 
@@ -188,100 +198,7 @@ private extension GammaCodeGenerator {
         ])
     }
 
-    struct TokenContract {
-        struct Alias: Hashable {
-            let key: String
-            let group: String
-        }
-
-        let colors: Set<Alias>
-        let fonts: Set<Alias>
-        let units: Set<Alias>
-        let extensions: [String: Set<Alias>]
-
-        init(document: ThemeDocument) {
-            colors = Self.aliases(document.colors)
-            fonts = Self.aliases(document.fonts)
-            units = Self.aliases(document.units)
-            extensions = document.extensions.mapValues(Self.aliases)
-        }
-
-        func differences(from reference: Self) -> [String] {
-            var differences: [String] = []
-            differences.append(contentsOf: aliasDifferences(kind: "color", values: colors, reference: reference.colors))
-            differences.append(contentsOf: aliasDifferences(kind: "font", values: fonts, reference: reference.fonts))
-            differences.append(contentsOf: aliasDifferences(kind: "unit", values: units, reference: reference.units))
-
-            differences.append(contentsOf: setDifferences(
-                kind: "extension family",
-                values: Set(extensions.keys),
-                reference: Set(reference.extensions.keys)
-            ))
-            for family in Set(extensions.keys).intersection(reference.extensions.keys).sorted() {
-                differences.append(contentsOf: aliasDifferences(
-                    kind: "extension \(family.debugDescription)",
-                    values: extensions[family, default: []],
-                    reference: reference.extensions[family, default: []]
-                ))
-            }
-            return differences
-        }
-
-        private static func aliases<TokenValue>(_ tokens: [String: TokenValue]) -> Set<Alias>
-        where TokenValue: GroupedToken {
-            Set(tokens.map { key, token in Alias(key: key, group: token.group) })
-        }
-
-        private func aliasDifferences(
-            kind: String,
-            values: Set<Alias>,
-            reference: Set<Alias>
-        ) -> [String] {
-            let keys = Set(values.map(\.key))
-            let referenceKeys = Set(reference.map(\.key))
-            var result = setDifferences(kind: kind, values: keys, reference: referenceKeys)
-
-            let groups = Dictionary(uniqueKeysWithValues: values.map { ($0.key, $0.group) })
-            let referenceGroups = Dictionary(uniqueKeysWithValues: reference.map { ($0.key, $0.group) })
-            for key in keys.intersection(referenceKeys).sorted()
-            where groups[key] != referenceGroups[key] {
-                result.append(
-                    "\(kind) \(key.debugDescription) moved from group "
-                        + "\(referenceGroups[key, default: ""].debugDescription) to "
-                        + groups[key, default: ""].debugDescription
-                )
-            }
-            return result
-        }
-
-        private func setDifferences(
-            kind: String,
-            values: Set<String>,
-            reference: Set<String>
-        ) -> [String] {
-            var result: [String] = []
-            let missing = reference.subtracting(values).sorted()
-            let extra = values.subtracting(reference).sorted()
-            if !missing.isEmpty {
-                result.append("missing \(kind) aliases: \(missing.map(\.debugDescription).joined(separator: ", "))")
-            }
-            if !extra.isEmpty {
-                result.append("extra \(kind) aliases: \(extra.map(\.debugDescription).joined(separator: ", "))")
-            }
-            return result
-        }
-    }
-
-    protocol GroupedToken {
-        var group: String { get }
-    }
-
-    struct Token: GroupedToken {
-        let group: String
-        let description: String
-    }
-
-    struct ExtensionToken: Decodable, GroupedToken {
+    struct ExtensionToken: Decodable {
         let group: String
         let description: String?
 
@@ -348,13 +265,25 @@ private extension GammaCodeGenerator {
     static func validateSharedTokenContract(
         _ documents: [(url: URL, document: ThemeDocument)]
     ) throws {
-        guard let reference = documents.first else { return }
-        let referenceContract = TokenContract(document: reference.document)
+        guard documents.count > 1, let reference = documents.first else { return }
+        // A validated key already contains its exact group. Empty custom families
+        // produce no declarations, so comparing keys per family covers the whole API.
+        let expected = reference.document.families.mapValues { Set($0.map(\.key)) }
         var diagnostics: [String] = []
-
         for candidate in documents.dropFirst() {
-            let differences = TokenContract(document: candidate.document)
-                .differences(from: referenceContract)
+            let actual = candidate.document.families.mapValues { Set($0.map(\.key)) }
+            var differences: [String] = []
+            for family in Set(expected.keys).union(actual.keys).sorted() {
+                let required = expected[family, default: []]
+                let provided = actual[family, default: []]
+                for (kind, keys) in [
+                    ("missing", required.subtracting(provided)),
+                    ("extra", provided.subtracting(required)),
+                ] where !keys.isEmpty {
+                    let aliases = keys.sorted().map(\.debugDescription).joined(separator: ", ")
+                    differences.append("\(kind) \(family.debugDescription) aliases: \(aliases)")
+                }
+            }
             guard !differences.isEmpty else { continue }
             diagnostics.append("\(candidate.url.path) differs from \(reference.url.path):")
             diagnostics.append(contentsOf: differences.map { "  - \($0)" })
@@ -364,7 +293,7 @@ private extension GammaCodeGenerator {
             throw CodeGenerationError.invalidInput(
                 ([
                     "Theme alias contract drift detected.",
-                    "Every *.theme.json file in one target must define the same color, font, grouped unit, and extension aliases.",
+                    "Every *.theme.json file in one target must define the same color, font, unit, and custom family aliases.",
                 ] + diagnostics).joined(separator: "\n")
             )
         }
@@ -378,7 +307,7 @@ private extension GammaCodeGenerator {
 
         for inputURL in inputURLs {
             let input: AssetCatalogue
-            if inputURL.pathExtension.caseInsensitiveCompare("xcassets").isOrderedSame {
+            if inputURL.pathExtension.lowercased() == "xcassets" {
                 input = try crawlAssetCatalogue(at: inputURL)
             } else {
                 let document = try decodeDocument(at: inputURL)
@@ -410,7 +339,7 @@ private extension GammaCodeGenerator {
 
     static func crawlAssetCatalogue(at rootURL: URL) throws -> AssetCatalogue {
         let fileManager = FileManager.default
-        guard rootURL.pathExtension.caseInsensitiveCompare("xcassets").isOrderedSame,
+        guard rootURL.pathExtension.lowercased() == "xcassets",
               fileManager.fileExists(atPath: rootURL.path)
         else {
             throw CodeGenerationError.invalidInput("Path is not an .xcassets directory: \(rootURL.path)")
@@ -426,7 +355,7 @@ private extension GammaCodeGenerator {
 
         let imageSets = enumerator
             .compactMap { $0 as? URL }
-            .filter { $0.pathExtension.caseInsensitiveCompare("imageset").isOrderedSame }
+            .filter { $0.pathExtension.lowercased() == "imageset" }
             .filter { url in
                 relativeComponents(of: url, under: rootURL)
                     .allSatisfy { !$0.hasPrefix("!") }
@@ -501,36 +430,13 @@ private extension GammaCodeGenerator {
     }
 
     static func renderTokens(
-        _ documents: [(url: URL, document: ThemeDocument)]
+        _ documents: [(url: URL, document: ThemeDocument)],
+        bundleRoots: [URL]
     ) throws -> String {
         let document = documents[0].document
         try validateThemeResourceCollisions(documents.map(\.url))
-        try validateThemeTypeCollisions(extensionFamilies: Array(document.extensions.keys))
-
-        let colors = document.colors.map {
-            TokenAccessorDeclaration(key: $0.key, group: $0.value.group, description: $0.value.description)
-        }
-        let fonts = document.fonts.map {
-            TokenAccessorDeclaration(key: $0.key, group: $0.value.group, description: $0.value.description)
-        }
-        let units = document.units.map {
-            TokenAccessorDeclaration(key: $0.key, group: $0.value.group, description: $0.value.description)
-        }
-        try validateAliasGroups(family: "colors", tokens: colors)
-        try validateAliasGroups(family: "fonts", tokens: fonts)
-        try validateAliasGroups(family: "units", tokens: units)
-        for (family, tokens) in document.extensions {
-            try validateAliasGroups(
-                family: family,
-                tokens: tokens.map {
-                    TokenAccessorDeclaration(
-                        key: $0.key,
-                        group: $0.value.group,
-                        description: $0.value.description
-                    )
-                }
-            )
-        }
+        let custom = document.customFamilies
+        try validateThemeTypeCollisions(extensionFamilies: custom)
 
         var writer = SourceWriter()
         writer.line("// swiftlint:disable:next file_header")
@@ -542,40 +448,33 @@ private extension GammaCodeGenerator {
         writer.line("// MARK: - Theme resources")
         writer.blankLine()
         try writer.block("public extension ThemeResource") { writer in
-            for url in documents.map(\.url).sorted(by: { $0.path < $1.path }) {
+            for (url, _) in documents {
                 let stem = themeResourceStem(url)
+                let path = bundleRoots.first { url.pathComponents.starts(with: $0.pathComponents) }.map {
+                    ([$0.lastPathComponent] + relativeComponents(of: url, under: $0)).joined(separator: "/")
+                } ?? url.lastPathComponent
                 writer.line(
-                    "static let \(try tokenAccessor(stem)) = Self(fileName: \(swiftStringLiteral(url.lastPathComponent)))"
+                    "static let \(try tokenAccessor(stem)) = Self(fileName: \(swiftStringLiteral(path)))"
                 )
             }
         }
-        try renderAliasGroups(familyType: "Colors", tokens: colors, writer: &writer)
-        try renderAliasGroups(familyType: "Fonts", tokens: fonts, writer: &writer)
-        try renderAliasGroups(familyType: "Units", tokens: units, writer: &writer)
-
-        for family in document.extensions.keys.sorted() {
+        for family in ThemeDocument.builtIns + custom {
             let familyType = try extensionFamilyName(family)
-            writer.blankLine()
-            writer.line("// MARK: - Theme.\(familyType)")
-            writer.blankLine()
-            writer.block("public extension Theme") { writer in
-                writer.line("/// Identifies custom tokens under the \(swiftStringLiteral(family)) theme key.")
-                writer.block("nonisolated enum \(familyType): Sendable") { writer in
-                    writer.line("/// The top-level JSON key for this token family.")
-                    writer.line("nonisolated public static let key = \(swiftStringLiteral(family))")
+            let tokens = document.families[family, default: []]
+            try validateAliasGroups(family: family, tokens: tokens)
+            if !ThemeDocument.builtIns.contains(family) {
+                writer.blankLine()
+                writer.line("// MARK: - Theme.\(familyType)")
+                writer.blankLine()
+                writer.block("public extension Theme") { writer in
+                    writer.line("/// Identifies custom tokens under the \(swiftStringLiteral(family)) theme key.")
+                    writer.block("nonisolated enum \(familyType): Sendable") { writer in
+                        writer.line("/// The top-level JSON key for this token family.")
+                        writer.line("nonisolated public static let key = \(swiftStringLiteral(family))")
+                    }
                 }
             }
-            try renderAliasGroups(
-                familyType: familyType,
-                tokens: document.extensions[family, default: [:]].map {
-                    TokenAccessorDeclaration(
-                        key: $0.key,
-                        group: $0.value.group,
-                        description: $0.value.description
-                    )
-                },
-                writer: &writer
-            )
+            try renderAliasGroups(familyType: familyType, tokens: tokens, writer: &writer)
         }
 
         writer.blankLine()
@@ -928,8 +827,4 @@ private extension Unicode.Scalar {
         default: false
         }
     }
-}
-
-private extension ComparisonResult {
-    var isOrderedSame: Bool { self == .orderedSame }
 }

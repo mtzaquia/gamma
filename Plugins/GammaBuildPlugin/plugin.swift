@@ -60,8 +60,9 @@ private func commands(
     workDirectoryURL: URL,
     toolURL: URL
 ) throws -> [Command] {
-    let inputs = discoveredInputs(in: inputURLs)
-    guard inputs.contains(where: { $0.template == .tokens }) else {
+    var inputs = Inputs()
+    for url in inputURLs { try inputs.visit(url.standardizedFileURL) }
+    guard !inputs.themes.isEmpty else {
         Diagnostics.error(
             "GammaBuildPlugin found no *.theme.json input after searching the target's files "
                 + "and folders recursively. Add a file ending exactly in .theme.json, then enable "
@@ -71,30 +72,54 @@ private func commands(
         return []
     }
 
-    return GenerationTemplate.allCases.compactMap { template in
-        let templateInputs = inputs.filter { $0.template == template }.map(\.url)
-        guard !templateInputs.isEmpty else { return nil }
-
-        // Xcode invokes one package target for each SDK in a combined build.
-        // Keep generated files in the SDK-specific build directory, just like
-        // compiler intermediates, rather than claiming one shared output twice.
-        let outputDirectory = toolURL.path.contains("${BUILD_DIR}")
-            ? workDirectoryURL.appendingPathComponent("${CONFIGURATION}${EFFECTIVE_PLATFORM_NAME}")
-            : workDirectoryURL
-        let outputURL = outputDirectory.appendingPathComponent(
-            "Gamma+\(template.title).generated.swift"
-        )
-        let inputArguments = templateInputs.flatMap { ["--input", $0.path] }
+    // Keep multi-SDK Xcode outputs separate.
+    let directory = toolURL.path.contains("${BUILD_DIR}")
+        ? workDirectoryURL.appendingPathComponent("${CONFIGURATION}${EFFECTIVE_PLATFORM_NAME}")
+        : workDirectoryURL
+    func command(_ template: String, files: Set<URL>, roots: Set<URL> = []) -> Command {
+        let output = directory.appendingPathComponent("Gamma+\(template.capitalized).generated.swift")
+        let sorted = files.sorted { $0.path < $1.path }
+        let arguments = sorted.flatMap { ["--input", $0.path] }
+            + roots.sorted { $0.path < $1.path }.flatMap { ["--bundle-root", $0.path] }
+            + ["--output-file", output.path, "--template", template]
         return .buildCommand(
-            displayName: "Generate Gamma \(template.rawValue) aliases",
+            displayName: "Generate Gamma \(template) aliases",
             executable: toolURL,
-            arguments: inputArguments + [
-                "--output-file", outputURL.path,
-                "--template", template.rawValue,
-            ],
-            inputFiles: dependencyURLs(for: templateInputs),
-            outputFiles: [outputURL]
+            arguments: arguments,
+            inputFiles: dependencyURLs(for: sorted),
+            outputFiles: [output]
         )
+    }
+
+    // One invocation must see every theme in the target to validate their shared aliases.
+    var commands = [command("tokens", files: inputs.themes, roots: inputs.copiedRoots)]
+    if !inputs.catalogues.isEmpty {
+        commands.append(command("assets", files: inputs.catalogues))
+    }
+    return commands
+}
+
+private struct Inputs {
+    var themes = Set<URL>()
+    var catalogues = Set<URL>()
+    var copiedRoots = Set<URL>()
+
+    mutating func visit(_ url: URL, root: URL? = nil) throws {
+        if url.lastPathComponent.hasSuffix(".theme.json") {
+            themes.insert(url)
+            if let root { copiedRoots.insert(root) }
+        } else if url.pathExtension.lowercased() == "xcassets" {
+            catalogues.insert(url)
+        } else if url.hasDirectoryPath || (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+            let children = try FileManager.default.contentsOfDirectory(
+                at: url,
+                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+                options: .skipsHiddenFiles
+            )
+            for child in children where try child.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true {
+                try visit(child, root: root ?? url)
+            }
+        }
     }
 }
 
@@ -117,71 +142,4 @@ private func dependencyURLs(for inputs: [URL]) -> [URL] {
         }
     }
     return dependencies.sorted { $0.path < $1.path }
-}
-
-private func discoveredInputs(in urls: [URL]) -> [GeneratorInput] {
-    var inputsByPath: [String: GeneratorInput] = [:]
-
-    for url in urls {
-        for input in discoveredInputs(at: url) {
-            let path = input.url.standardizedFileURL.path
-            inputsByPath["\(input.template.rawValue):\(path)"] = input
-        }
-    }
-
-    return inputsByPath.values.sorted {
-        if $0.url.path == $1.url.path {
-            $0.template.rawValue < $1.template.rawValue
-        } else {
-            $0.url.path < $1.url.path
-        }
-    }
-}
-
-private func discoveredInputs(at url: URL) -> [GeneratorInput] {
-    if let input = generatorInput(for: url) {
-        return [input]
-    }
-
-    guard (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
-          let enumerator = FileManager.default.enumerator(
-              at: url,
-              includingPropertiesForKeys: [.isDirectoryKey],
-              options: [.skipsHiddenFiles, .skipsPackageDescendants]
-          )
-    else {
-        return []
-    }
-
-    return enumerator.compactMap { element in
-        guard let nestedURL = element as? URL else { return nil }
-        return generatorInput(for: nestedURL)
-    }
-}
-
-private func generatorInput(for url: URL) -> GeneratorInput? {
-    if url.lastPathComponent.hasSuffix(".theme.json") {
-        return GeneratorInput(url: url, template: .tokens)
-    }
-    if url.pathExtension.caseInsensitiveCompare("xcassets") == .orderedSame {
-        return GeneratorInput(url: url, template: .assets)
-    }
-    return nil
-}
-
-private struct GeneratorInput {
-    let url: URL
-    let template: GenerationTemplate
-}
-
-private enum GenerationTemplate: String, CaseIterable {
-    case tokens
-    case assets
-
-    var title: String {
-        switch self {
-        case .tokens: "Tokens"
-        case .assets: "Assets"
-        }
-    }
 }

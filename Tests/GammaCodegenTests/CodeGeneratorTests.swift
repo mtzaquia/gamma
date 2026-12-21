@@ -381,6 +381,41 @@ struct CodeGeneratorTests {
         }
     }
 
+    @Test("Only copied resource roots become part of the generated bundle path")
+    func nestedThemeReferences() throws {
+        try withTemporaryDirectory { directory in
+            let root = directory.appendingPathComponent("Themes")
+            let folder = root.appendingPathComponent("Variant")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let input = folder.appendingPathComponent("Brand.theme.json")
+            try write(validThemeDocument(), to: input)
+            let flat = try GammaCodeGenerator.generate(inputURL: input, template: .tokens)
+            let copied = try GammaCodeGenerator.generate(inputURLs: [input], template: .tokens, bundleRoots: [root])
+            #expect(flat.source.contains(#"Self(fileName: "Brand.theme.json")"#))
+            #expect(copied.source.contains(#"Self(fileName: "Themes/Variant/Brand.theme.json")"#))
+            #expect(!copied.source.contains(directory.path))
+        }
+    }
+
+    @Test("An absent custom family reports its missing aliases in a second variant")
+    func removedCustomFamily() throws {
+        try withTemporaryDirectory { directory in
+            let first = directory.appendingPathComponent("Day.theme.json")
+            let second = directory.appendingPathComponent("Night.theme.json")
+            try write(validThemeDocument(
+                extensions: ["gradients": ["brand/hero": token(group: "brand")]]
+            ), to: first)
+            try write(validThemeDocument(), to: second)
+            do {
+                _ = try GammaCodeGenerator.generate(inputURLs: [first, second], template: .tokens)
+                Issue.record("Expected a missing family diagnostic")
+            } catch {
+                #expect(error.localizedDescription.contains("gradients"))
+                #expect(error.localizedDescription.contains("brand/hero"))
+            }
+        }
+    }
+
     @Test("Multiple theme variants generate one shared alias surface")
     func matchingThemeVariantsGenerateTogether() throws {
         try withTemporaryDirectory { directory in
@@ -397,6 +432,48 @@ struct CodeGeneratorTests {
             #expect(output.source.components(separatedBy: #"Self(rawValue: "test/default")"#).count - 1 == 2)
             #expect(output.source.contains("static let day = Self(fileName: \"Day.theme.json\")"))
             #expect(output.source.contains("static let night = Self(fileName: \"Night.theme.json\")"))
+        }
+    }
+
+    @Test("Every variant must expose the same full keys in each family")
+    func allVariantsMustMatch() throws {
+        try withTemporaryDirectory { directory in
+            let inputs = ["A", "B", "C"].map { directory.appendingPathComponent("\($0).theme.json") }
+            try write(validThemeDocument(), to: inputs[0])
+            try write(validThemeDocument(fontGroup: "display"), to: inputs[1])
+            try write(validThemeDocument(
+                units: ["radius/default": token(group: "radius")],
+                extensions: ["gradients": ["brand/hero": token(group: "brand")]]
+            ), to: inputs[2])
+
+            do {
+                _ = try GammaCodeGenerator.generate(inputURLs: inputs.reversed(), template: .tokens)
+                Issue.record("Expected mismatches in both variants")
+            } catch {
+                let message = error.localizedDescription
+                for input in inputs { #expect(message.contains(input.path)) }
+                for alias in ["typography/default", "display/default", "spacing/default", "radius/default", "brand/hero"] {
+                    #expect(message.contains(alias))
+                }
+            }
+        }
+    }
+
+    @Test("Nested resources with the same Swift name are ambiguous")
+    func collidingThemeResources() throws {
+        try withTemporaryDirectory { directory in
+            let inputs = try ["Day", "Night"].map { name in
+                let folder = directory.appendingPathComponent(name)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let input = folder.appendingPathComponent("Brand.theme.json")
+                try write(validThemeDocument(id: name), to: input)
+                return input
+            }
+            #expect(throws: CodeGenerationError.identifierCollision(
+                scope: "theme resources", generated: "brand", sources: inputs.map(\.path)
+            )) {
+                try GammaCodeGenerator.generate(inputURLs: inputs, template: .tokens, bundleRoots: [directory])
+            }
         }
     }
 

@@ -24,6 +24,7 @@ import Foundation
 
 package struct CodeGenerationCommandOptions {
     package var inputURLs: [URL] = []
+    package var bundleRoots: [URL] = []
     package var outputDirectoryURL: URL?
     package var outputFileURL: URL?
     package var templates: [GenerationTemplate] = []
@@ -41,6 +42,9 @@ package struct CodeGenerationCommandOptions {
                 inputURLs.append(
                     URL(fileURLWithPath: try value(after: argument, arguments: arguments, index: &index))
                 )
+            case "--bundle-root":
+                let path = try value(after: argument, arguments: arguments, index: &index)
+                bundleRoots.append(URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL)
             case "-o", "--output":
                 outputDirectoryURL = URL(
                     fileURLWithPath: try value(after: argument, arguments: arguments, index: &index),
@@ -93,6 +97,7 @@ package struct CodeGenerationCommandOptions {
     Usage: gamma-codegen [options]
 
       -i, --input PATH          Theme JSON file or .xcassets catalogue; repeatable
+          --bundle-root PATH    Folder copied into the resource bundle; repeatable
       -o, --output PATH         Output directory
           --output-file PATH    Exact output file; requires one template
       -t, --template TYPE       tokens, assets, both, or a comma-separated list
